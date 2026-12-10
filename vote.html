@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>투표</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="common.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      background: var(--bg);
+      font-family: system-ui, -apple-system, "Malgun Gothic", sans-serif;
+      padding: 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 480px;
+      background: var(--box);
+      border-radius: 12px;
+      padding: 32px 28px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+    }
+    .eyebrow { margin: 0 0 4px; text-align: center; font-size: 13px; color: var(--muted); }
+    h1 { margin: 0 0 24px; font-size: 22px; text-align: center; }
+    h2 { margin: 32px 0 14px; font-size: 17px; }
+
+    /* 내 투표 영역 */
+    .vote-area { min-height: 48px; }
+    .options { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .option-btn {
+      padding: 14px 8px;
+      border: 1px solid var(--line-strong);
+      border-radius: 10px;
+      background: var(--box);
+      color: var(--text);
+      font-size: 16px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .option-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-text); background: var(--accent-soft); }
+    .option-btn:disabled { color: var(--faint); cursor: default; }
+    .notice {
+      padding: 14px;
+      border-radius: 10px;
+      background: var(--box-soft);
+      color: var(--text-2);
+      text-align: center;
+      font-size: 15px;
+    }
+    .notice.done { background: var(--success-soft-2); color: var(--success-strong); }
+    .notice a { color: var(--accent-text); }
+    .message { margin-top: 12px; text-align: center; font-size: 14px; min-height: 20px; }
+    .message.error { color: var(--danger); }
+    .message.success { color: var(--success); }
+
+    /* 결과: 가로 막대그래프 */
+    .results { display: flex; flex-direction: column; gap: 14px; }
+    .result-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 6px;
+      font-size: 15px;
+    }
+    .result-head .name { color: var(--text); }
+    .result-head .name.mine::after {
+      content: "내 선택";
+      margin-left: 6px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--accent-soft-2);
+      color: var(--accent-text);
+      font-size: 11px;
+      vertical-align: 2px;
+    }
+    .result-head .num { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+    .bar-track { height: 14px; border-radius: 999px; background: var(--bg); overflow: hidden; }
+    /* 막대가 0에서 제 길이까지 늘어나는 동작 (팝업이 열릴 때) */
+    .bar-fill {
+      width: 0;
+      height: 100%;
+      border-radius: 999px;
+      background: var(--accent);
+      transition: width 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    @media (prefers-reduced-motion: reduce) { .bar-fill { transition: none; } }
+
+    /* "결과 보기" 아이콘 버튼 */
+    .show-row { display: flex; justify-content: center; margin-top: 24px; }
+    .show-btn {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 10px 18px;
+      border: 1px solid var(--line-strong);
+      border-radius: 999px;
+      background: var(--box);
+      color: var(--text-2);
+      font-size: 15px;
+      font-weight: normal;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .show-btn svg { width: 18px; height: 18px; }
+    .show-btn:hover { border-color: var(--accent); color: var(--accent-text); }
+
+    /* ───── 결과 팝업 ───── */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 200; /* 상단 메뉴(100)보다 위 */
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(17, 24, 39, 0.45);
+      animation: fade-in 0.2s ease;
+    }
+    .modal-backdrop[hidden] { display: none; }
+    .modal {
+      width: 100%;
+      max-width: 440px;
+      max-height: calc(100vh - 32px);
+      overflow-y: auto;
+      background: var(--box);
+      border-radius: 14px;
+      padding: 24px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.25);
+      animation: pop-in 0.25s ease;
+    }
+    .modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+    .modal-head h2 { margin: 0; font-size: 18px; }
+    .close-btn {
+      width: 32px; height: 32px;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 22px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .close-btn:hover { background: var(--bg); color: var(--text); }
+    @keyframes fade-in { from { opacity: 0; } }
+    @keyframes pop-in { from { opacity: 0; transform: translateY(12px) scale(0.97); } }
+    @media (prefers-reduced-motion: reduce) {
+      .modal-backdrop, .modal { animation: none; }
+    }
+
+    /* 1등 막대는 진하게, 나머지는 연하게 */
+    .results.reveal .bar-fill { background: var(--accent-soft-3); }
+    .results.reveal .winner .bar-fill { background: var(--accent-strong); }
+    .results.reveal .winner .name { font-weight: bold; }
+    .rank-badge {
+      margin-left: 6px;
+      padding: 1px 8px;
+      border-radius: 999px;
+      background: var(--accent-strong);
+      color: #fff;
+      font-size: 12px;
+      font-weight: bold;
+      vertical-align: 1px;
+    }
+    .total { margin-top: 14px; text-align: right; font-size: 13px; color: var(--muted); }
+    .result-status { color: var(--muted); font-size: 14px; text-align: center; }
+    .result-status.error { color: var(--danger); }
+
+    .back { display: block; margin-top: 28px; text-align: center; color: var(--accent-text); text-decoration: none; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <!-- 결과는 누구나 볼 수 있고, 투표는 로그인한 사람만 -->
+  <div class="card">
+    <p class="eyebrow">투표</p>
+    <h1>점심 메뉴 뭐 먹을까</h1>
+
+    <div class="vote-area" id="voteArea"></div>
+    <div class="message" id="message"></div>
+
+    <!-- 처음에는 결과를 보여주지 않음 → 누르면 팝업으로 그래프 -->
+    <div class="show-row">
+      <button type="button" class="show-btn" id="showBtn" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="4" y1="20" x2="20" y2="20"/><rect x="5" y="11" width="3" height="6"/><rect x="10.5" y="5" width="3" height="12"/><rect x="16" y="9" width="3" height="8"/>
+        </svg>
+        결과 보기
+      </button>
+    </div>
+
+    <a class="back" href="index.html">← 홈으로</a>
+  </div>
+
+  <!-- 결과 팝업 (처음엔 숨김) -->
+  <div class="modal-backdrop" id="resultModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head">
+        <h2 id="modalTitle">투표 결과</h2>
+        <button type="button" class="close-btn" id="closeBtn" aria-label="닫기">×</button>
+      </div>
+      <div class="results" id="results"></div>
+      <p class="result-status" id="resultStatus">불러오는 중...</p>
+      <p class="total" id="total"></p>
+    </div>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    const OPTIONS = ['한식', '중식', '양식', '분식']; // 선택지 4개 (이 순서로 보여줌)
+
+    const voteArea = document.getElementById('voteArea');
+    const message = document.getElementById('message');
+    const resultsEl = document.getElementById('results');
+    const resultStatus = document.getElementById('resultStatus');
+    const totalEl = document.getElementById('total');
+    const showBtn = document.getElementById('showBtn');
+    const resultModal = document.getElementById('resultModal');
+    const closeBtn = document.getElementById('closeBtn');
+
+    let currentSession = null;
+    let myOption = null;      // 내가 고른 선택지 (안 했으면 null)
+    let voting = false;       // 저장 중이면 true → 그동안 다시 눌러도 무시
+    let voteLoadNo = 0;       // 늦게 도착한 이전 불러오기 결과를 버리기 위한 번호
+    let resultLoadNo = 0;
+    let currentUserId;        // 마지막으로 화면을 그린 사람 (같은 사람이면 다시 불러오지 않음)
+
+    function showMessage(text, type) {
+      message.textContent = text;
+      message.className = 'message' + (type ? ' ' + type : '');
+    }
+
+    // ───── 내 투표 ─────
+
+    function renderVoteArea() {
+      voteArea.innerHTML = '';
+
+      // 로그인 안 함
+      if (!currentSession) {
+        const p = document.createElement('div');
+        p.className = 'notice';
+        p.innerHTML = '<a href="login.html">로그인</a> 후 투표할 수 있습니다';
+        voteArea.appendChild(p);
+        return;
+      }
+
+      // 이미 투표함
+      if (myOption) {
+        const p = document.createElement('div');
+        p.className = 'notice done';
+        p.textContent = '이미 투표하셨습니다 (내 선택: ' + myOption + ')';
+        voteArea.appendChild(p);
+        return;
+      }
+
+      // 아직 안 함 → 선택지 버튼 4개
+      const box = document.createElement('div');
+      box.className = 'options';
+      for (const option of OPTIONS) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'option-btn';
+        btn.textContent = option;
+        btn.disabled = voting;
+        btn.addEventListener('click', () => vote(option));
+        box.appendChild(btn);
+      }
+      voteArea.appendChild(box);
+    }
+
+    // 내 표 가져오기: user_id로 거르지 않음 (데이터베이스 규칙이 내 것만 보내줌)
+    async function loadMyVote() {
+      const myLoad = ++voteLoadNo;
+      if (!currentSession) {
+        myOption = null;
+        renderVoteArea();
+        return;
+      }
+
+      const { data, error } = await supabaseClient
+        .from('votes')
+        .select('option')
+        .limit(1);
+
+      if (myLoad !== voteLoadNo) return;
+
+      if (error) {
+        if (isAuthSessionMissing(error)) {
+          // 로그인이 풀린 상태 → 손님 화면으로
+          currentSession = null;
+          renderVoteArea();
+          return;
+        }
+        voteArea.innerHTML = '';
+        showMessage(visibleErrorMessage(error), 'error');
+        return;
+      }
+      myOption = data && data.length > 0 ? data[0].option : null;
+      renderVoteArea();
+    }
+
+    async function vote(option) {
+      if (voting || !currentSession || myOption) return; // 한 번만 처리
+      voting = true;
+      showMessage('');
+      renderVoteArea(); // 버튼 잠금
+
+      try {
+        // option만 보냄 (user_id는 데이터베이스가 채움)
+        const { error } = await supabaseClient
+          .from('votes')
+          .insert({ option });
+
+        if (error) {
+          if ((error.message || '').includes('votes_user_id_key')) {
+            showMessage('이미 투표하셨습니다', 'error');
+            await loadMyVote(); // 실제로 고른 선택지를 다시 가져와 보여줌
+          } else {
+            showMessage(visibleErrorMessage(error) || '로그인 후 투표할 수 있습니다', 'error');
+          }
+          return;
+        }
+
+        myOption = option;
+        showMessage('투표했습니다', 'success');
+      } finally {
+        voting = false;
+        renderVoteArea();
+      }
+    }
+
+    // ───── 결과 ─────
+
+    let results = null; // option → total (불러오기 전에는 null)
+
+    // 팝업을 열 때마다 최신 결과를 가져옴
+    async function loadResults() {
+      const myLoad = ++resultLoadNo;
+      resultsEl.innerHTML = '';
+      totalEl.textContent = '';
+      resultStatus.textContent = '불러오는 중...';
+      resultStatus.classList.remove('error');
+      resultStatus.hidden = false;
+
+      const { data, error } = await supabaseClient
+        .from('vote_results')
+        .select('option, total');
+
+      if (myLoad !== resultLoadNo) return;
+
+      if (error) {
+        resultStatus.textContent = visibleErrorMessage(error) || '결과를 불러오지 못했습니다';
+        resultStatus.classList.add('error');
+        resultStatus.hidden = false;
+        return;
+      }
+
+      results = new Map();
+      for (const row of data || []) results.set(row.option, Number(row.total) || 0);
+      renderResults();
+    }
+
+    function renderResults() {
+      if (!results) return;
+      resultsEl.innerHTML = '';
+      resultStatus.hidden = true;
+
+      // 표가 0인 선택지도 0표로 보여줌
+      const counts = OPTIONS.map((option) => ({ option, total: results.get(option) || 0 }));
+      const sum = counts.reduce((acc, c) => acc + c.total, 0);
+      // 가장 많은 표 수 (같은 수면 모두 1등, 아무도 투표 안 했으면 1등 없음)
+      const maxTotal = Math.max(...counts.map((c) => c.total));
+      resultsEl.classList.toggle('reveal', sum > 0);
+
+      for (const { option, total } of counts) {
+        const percent = sum > 0 ? Math.round((total / sum) * 100) : 0;
+
+        const item = document.createElement('div');
+        const isWinner = sum > 0 && total === maxTotal;
+        if (isWinner) item.classList.add('winner');
+        const head = document.createElement('div');
+        head.className = 'result-head';
+        const name = document.createElement('span');
+        name.className = 'name' + (option === myOption ? ' mine' : '');
+        name.textContent = option;
+        if (isWinner) {
+          const badge = document.createElement('span');
+          badge.className = 'rank-badge';
+          badge.textContent = '1등';
+          name.appendChild(badge);
+        }
+        const num = document.createElement('span');
+        num.className = 'num';
+        num.textContent = total + '표 · ' + percent + '%';
+        head.append(name, num);
+
+        const track = document.createElement('div');
+        track.className = 'bar-track';
+        track.setAttribute('role', 'img');
+        track.setAttribute('aria-label', option + ' ' + total + '표, ' + percent + '%');
+        const fill = document.createElement('div');
+        fill.className = 'bar-fill';
+        fill.dataset.width = percent + '%'; // 처음엔 0 → growBars()에서 이 길이까지 늘어남
+        track.appendChild(fill);
+
+        item.append(head, track);
+        resultsEl.appendChild(item);
+      }
+
+      totalEl.textContent = sum === 0
+        ? '아직 투표가 없어 1등이 없습니다'
+        : '전체 ' + sum + '표';
+
+      growBars();
+    }
+
+    // 막대를 0에서 제 길이까지 늘이기
+    // (0인 상태가 화면에 한 번 그려진 다음 길이를 바꿔야 늘어나는 동작이 보임 → 두 프레임 기다림)
+    function growBars() {
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        resultsEl.querySelectorAll('.bar-fill').forEach((fill) => {
+          fill.style.width = fill.dataset.width;
+        });
+      }));
+    }
+
+    // ───── 결과 팝업 열기·닫기 ─────
+
+    function openModal() {
+      resultModal.hidden = false;
+      document.body.style.overflow = 'hidden'; // 팝업 뒤 화면은 스크롤 안 되게
+      closeBtn.focus();
+      loadResults(); // 열 때마다 최신 결과 + 막대가 늘어나는 동작
+    }
+
+    function closeModal() {
+      if (resultModal.hidden) return;
+      resultModal.hidden = true;
+      document.body.style.overflow = '';
+      ++resultLoadNo; // 닫은 뒤 도착한 결과는 버림
+      showBtn.focus();
+    }
+
+    showBtn.addEventListener('click', openModal);
+    closeBtn.addEventListener('click', closeModal);
+    // 바깥(어두운 부분)을 누르거나 Esc 키를 누르면 닫힘
+    resultModal.addEventListener('click', (e) => {
+      if (e.target === resultModal) closeModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeModal();
+    });
+
+    // ───── 시작 ─────
+    // 로그인 상태가 바뀌면(로그인·로그아웃) 내 투표를 다시 불러옴
+    function setSession(session) {
+      const userId = session ? session.user.id : null;
+      currentSession = session;
+      if (userId === currentUserId) return; // 토큰 갱신 등으로 다시 불려도 사람이 같으면 그대로
+      currentUserId = userId;
+      showMessage('');
+      loadMyVote();
+    }
+
+    getCurrentSession().then(setSession);
+    supabaseClient.auth.onAuthStateChange((_event, session) => setSession(session));
+  </script>
+</body>
+</html>

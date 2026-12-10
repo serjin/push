@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>자료실</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="common.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      background: var(--bg);
+      font-family: system-ui, -apple-system, "Malgun Gothic", sans-serif;
+      padding: 16px;
+    }
+    .wrap { width: 100%; max-width: 760px; }
+    h1 { margin: 8px 0 20px; font-size: 22px; text-align: center; }
+
+    .status { text-align: center; color: var(--muted); margin: 24px 0; }
+    .status.error { color: var(--danger); }
+    .hidden { display: none !important; }
+
+    /* 자료 카드 목록 */
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+    .item {
+      display: flex;
+      flex-direction: column;
+      background: var(--box);
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.06);
+    }
+    .item h2 { margin: 0 0 8px; font-size: 17px; color: var(--text); word-break: break-word; }
+    .item .desc {
+      flex: 1;
+      margin: 0 0 16px;
+      font-size: 14px;
+      color: var(--text-2);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .item .desc.empty { color: var(--faint); }
+    .action { border-top: 1px solid var(--line); padding-top: 14px; font-size: 14px; }
+
+    .btn {
+      padding: 8px 14px;
+      border: none;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 14px;
+      font-family: inherit;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-block;
+    }
+    .btn:disabled { background: var(--accent-disabled); cursor: default; }
+    .btn.secondary { background: var(--box); color: var(--text-2); border: 1px solid var(--line-strong); }
+    .btn.secondary:hover:not(:disabled) { border-color: var(--danger); color: var(--danger); }
+    .btn.secondary:disabled { color: var(--faint); }
+
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .state { font-weight: bold; }
+    .state.pending  { color: var(--muted); }
+    .state.rejected { color: var(--danger); }
+    .state.approved { color: var(--success); }
+    .guest { color: var(--muted); }
+    .guest a { color: var(--accent-text); }
+
+    .downloads { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+    .downloads a { color: var(--accent-text); font-weight: bold; text-decoration: none; }
+    .downloads a:hover { text-decoration: underline; }
+
+    /* "요청하기"를 누르면 나오는 입력칸 */
+    .request-form textarea {
+      width: 100%;
+      min-height: 80px;
+      padding: 8px 10px;
+      margin-bottom: 8px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      font-size: 14px;
+      font-family: inherit;
+      resize: vertical;
+    }
+    .request-form textarea:focus { outline: none; border-color: var(--accent); }
+    .request-form textarea.invalid { border-color: var(--danger); }
+    .form-buttons { display: flex; gap: 8px; }
+    .form-buttons .btn { flex: 1; }
+    .form-buttons .btn.secondary:hover { border-color: var(--accent); color: var(--accent-text); }
+
+    .msg { margin-top: 8px; font-size: 13px; min-height: 0; }
+    .msg.error { color: var(--danger); }
+    .msg.success { color: var(--success); }
+
+    .back { display: block; margin: 24px 0 8px; text-align: center; color: var(--accent-text); text-decoration: none; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <!-- 비회원도 목록은 볼 수 있는 화면 (요청은 로그인한 사람만) -->
+  <div class="wrap">
+    <h1>자료실</h1>
+    <p class="status" id="status">불러오는 중...</p>
+    <div class="grid" id="grid"></div>
+    <a class="back" href="index.html">← 홈으로</a>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    const statusEl = document.getElementById('status');
+    const grid = document.getElementById('grid');
+
+    let currentSession = null;
+    let materials = [];             // 자료 목록
+    let myRequests = new Map();     // material_id → 내 요청 한 줄
+    let filesByMaterial = new Map(); // material_id → [url, ...] (승인된 자료만)
+    let loadNo = 0;                 // 늦게 도착한 이전 불러오기 결과를 버리기 위한 번호
+    let currentUserId;              // 마지막으로 화면을 그린 사람 (같은 사람이면 다시 불러오지 않음)
+
+    // 상태 값: 영어든 한글이든 대기/승인/거절로 맞춤
+    function statusKind(status) {
+      const s = String(status || '').toLowerCase();
+      if (s === 'approved' || s === '승인') return 'approved';
+      if (s === 'rejected' || s === '거절') return 'rejected';
+      return 'pending';
+    }
+
+    // 같은 자료에 요청이 여러 줄 있으면 승인 > 대기 > 거절 순으로 하나만 씀
+    const KIND_RANK = { approved: 3, pending: 2, rejected: 1 };
+
+    function showStatus(text, isError) {
+      statusEl.textContent = text;
+      statusEl.classList.toggle('error', !!isError);
+      statusEl.classList.toggle('hidden', !text);
+    }
+
+    // http/https 주소만 링크로 씀 (javascript: 같은 주소 막기)
+    function safeUrl(url) {
+      try {
+        const u = new URL(url, location.href);
+        return (u.protocol === 'http:' || u.protocol === 'https:') ? u.href : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    // ───── 불러오기 ─────
+
+    // 1) 자료 목록(누구나) → 2) 로그인했으면 내 요청 → 3) 승인된 자료의 파일 주소
+    async function loadAll() {
+      const myLoad = ++loadNo;
+      const session = currentSession;
+
+      // id가 클수록 최근에 올린 자료 → 큰 것부터
+      const { data, error } = await supabaseClient
+        .from('materials')
+        .select('id, title, description')
+        .order('id', { ascending: false });
+
+      if (myLoad !== loadNo) return;
+      if (error) {
+        grid.innerHTML = '';
+        showStatus(error.message, true);
+        return;
+      }
+
+      let requests = new Map();
+      let files = new Map();
+
+      if (session) {
+        // 내 요청만: user_id로 거르지 않음 (데이터베이스 규칙이 내 것만 보내줌)
+        const { data: reqData, error: reqError } = await supabaseClient
+          .from('material_requests')
+          .select('id, material_id, reason, status');
+        if (myLoad !== loadNo) return;
+        if (reqError) {
+          showStatus(reqError.message, true);
+          return;
+        }
+        for (const r of reqData || []) {
+          const prev = requests.get(r.material_id);
+          if (!prev || KIND_RANK[statusKind(r.status)] > KIND_RANK[statusKind(prev.status)]) {
+            requests.set(r.material_id, r);
+          }
+        }
+
+        // 승인된 자료의 파일 주소만 가져오기
+        const approvedIds = [...requests.values()]
+          .filter((r) => statusKind(r.status) === 'approved')
+          .map((r) => r.material_id);
+        if (approvedIds.length) {
+          const { data: fileData, error: fileError } = await supabaseClient
+            .from('material_files')
+            .select('material_id, url')
+            .in('material_id', approvedIds);
+          if (myLoad !== loadNo) return;
+          if (fileError) {
+            showStatus(fileError.message, true);
+            return;
+          }
+          for (const f of fileData || []) {
+            if (!files.has(f.material_id)) files.set(f.material_id, []);
+            files.get(f.material_id).push(f.url);
+          }
+        }
+      }
+
+      materials = data || [];
+      myRequests = requests;
+      filesByMaterial = files;
+      render();
+    }
+
+    // ───── 화면 그리기 ─────
+
+    function render() {
+      grid.innerHTML = '';
+      if (materials.length === 0) {
+        showStatus('등록된 자료가 없습니다.');
+        return;
+      }
+      showStatus('');
+      for (const m of materials) grid.appendChild(renderCard(m));
+    }
+
+    function renderCard(m) {
+      const card = document.createElement('article');
+      card.className = 'item';
+
+      const h2 = document.createElement('h2');
+      h2.textContent = m.title || '(제목 없음)';
+      const desc = document.createElement('p');
+      desc.className = 'desc';
+      if (m.description) {
+        desc.textContent = m.description;
+      } else {
+        desc.textContent = '설명이 없습니다';
+        desc.classList.add('empty');
+      }
+
+      const action = document.createElement('div');
+      action.className = 'action';
+      fillAction(action, m);
+
+      card.append(h2, desc, action);
+      return card;
+    }
+
+    // 카드 아래쪽: 내 요청 상태에 따라 버튼·안내가 달라짐
+    function fillAction(action, m) {
+      action.innerHTML = '';
+
+      // 비회원
+      if (!currentSession) {
+        const p = document.createElement('div');
+        p.className = 'guest';
+        p.innerHTML = '<a href="login.html">로그인</a> 후 요청할 수 있습니다';
+        action.appendChild(p);
+        return;
+      }
+
+      const req = myRequests.get(m.id);
+
+      // 요청한 적 없음 → "요청하기"
+      if (!req) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn';
+        btn.textContent = '요청하기';
+        btn.addEventListener('click', () => openRequestForm(action, m));
+        action.appendChild(btn);
+        return;
+      }
+
+      const kind = statusKind(req.status);
+      const row = document.createElement('div');
+      row.className = 'row';
+      const state = document.createElement('span');
+      state.className = 'state ' + kind;
+      row.appendChild(state);
+      action.appendChild(row);
+
+      if (kind === 'pending') {
+        state.textContent = '승인 대기 중';
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.className = 'btn secondary';
+        cancelBtn.textContent = '요청 취소';
+        cancelBtn.addEventListener('click', () => cancelRequest(action, m, req, cancelBtn));
+        row.appendChild(cancelBtn);
+      } else if (kind === 'rejected') {
+        state.textContent = '거절됨';
+      } else {
+        state.textContent = '승인됨';
+        const box = document.createElement('div');
+        box.className = 'downloads';
+        const urls = (filesByMaterial.get(m.id) || []).map(safeUrl).filter(Boolean);
+        if (urls.length === 0) {
+          const none = document.createElement('span');
+          none.className = 'guest';
+          none.textContent = '아직 등록된 파일이 없습니다';
+          box.appendChild(none);
+        }
+        urls.forEach((url, i) => {
+          const a = document.createElement('a');
+          a.href = url;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          a.textContent = urls.length > 1 ? '다운로드 ' + (i + 1) : '다운로드';
+          box.appendChild(a);
+        });
+        action.appendChild(box);
+      }
+    }
+
+    function addMsg(action, text, type) {
+      const msg = document.createElement('div');
+      msg.className = 'msg ' + type;
+      msg.textContent = text;
+      action.appendChild(msg);
+    }
+
+    // ───── 요청하기 ─────
+
+    function openRequestForm(action, m) {
+      action.innerHTML = '';
+      const form = document.createElement('form');
+      form.className = 'request-form';
+
+      const textarea = document.createElement('textarea');
+      textarea.placeholder = '요청 이유를 입력해주세요';
+      textarea.setAttribute('aria-label', '요청 이유');
+
+      const buttons = document.createElement('div');
+      buttons.className = 'form-buttons';
+      const sendBtn = document.createElement('button');
+      sendBtn.type = 'submit';
+      sendBtn.className = 'btn';
+      sendBtn.textContent = '보내기';
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'btn secondary';
+      closeBtn.textContent = '닫기';
+      buttons.append(sendBtn, closeBtn);
+
+      const msg = document.createElement('div');
+      msg.className = 'msg';
+
+      form.append(textarea, buttons, msg);
+      action.appendChild(form);
+      textarea.focus();
+
+      const setMsg = (text, type) => {
+        msg.textContent = text;
+        msg.className = 'msg' + (type ? ' ' + type : '');
+      };
+
+      textarea.addEventListener('input', () => {
+        textarea.classList.remove('invalid');
+        setMsg('');
+      });
+      closeBtn.addEventListener('click', () => fillAction(action, m));
+
+      let sending = false;
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (sending) return;
+
+        const reason = textarea.value.trim();
+        if (!reason) {
+          textarea.classList.add('invalid');
+          setMsg('요청 이유를 입력해주세요', 'error');
+          textarea.focus();
+          return;
+        }
+
+        sending = true;
+        sendBtn.disabled = true;
+        closeBtn.disabled = true;
+        setMsg('');
+
+        try {
+          // 저장 전에 이 자료를 이미 요청했는지 확인 (규칙상 내 요청만 보임)
+          const { data: existing, error: checkError } = await supabaseClient
+            .from('material_requests')
+            .select('id')
+            .eq('material_id', m.id)
+            .limit(1);
+          if (checkError) {
+            setMsg(checkError.message, 'error');
+            return;
+          }
+          if (existing && existing.length > 0) {
+            setMsg('이미 요청한 자료입니다', 'error');
+            return;
+          }
+
+          // material_id, reason만 저장 (user_id·status는 데이터베이스 기본값에 맡김)
+          const { error } = await supabaseClient
+            .from('material_requests')
+            .insert({ material_id: m.id, reason });
+          if (error) {
+            setMsg(error.message, 'error');
+            return;
+          }
+
+          await loadAll(); // 카드 상태를 "승인 대기 중"으로 다시 그림
+        } finally {
+          sending = false;
+          sendBtn.disabled = false;
+          closeBtn.disabled = false;
+        }
+      });
+    }
+
+    // ───── 요청 취소 ─────
+
+    async function cancelRequest(action, m, req, btn) {
+      if (!confirm('"' + (m.title || '') + '" 요청을 취소할까요?')) return;
+      btn.disabled = true;
+
+      // 지워진 줄을 돌려받아서 실제로 지워졌는지 확인 (권한이 없으면 오류 없이 0줄)
+      const { data, error } = await supabaseClient
+        .from('material_requests')
+        .delete()
+        .eq('id', req.id)
+        .select('id');
+
+      if (error) {
+        btn.disabled = false;
+        addMsg(action, error.message, 'error');
+        return;
+      }
+      if (!data || data.length === 0) {
+        btn.disabled = false;
+        addMsg(action, '취소할 수 없는 요청입니다', 'error');
+        return;
+      }
+      await loadAll();
+    }
+
+    // ───── 시작 ─────
+    // 로그인 상태가 바뀌면(로그인·로그아웃) 다시 불러옴
+    function setSession(session) {
+      const userId = session ? session.user.id : null;
+      currentSession = session;
+      if (userId === currentUserId) return; // 토큰 갱신 등으로 다시 불려도 사람이 같으면 그대로
+      currentUserId = userId;
+      loadAll();
+    }
+
+    supabaseClient.auth.getSession().then(({ data }) => setSession(data.session));
+    supabaseClient.auth.onAuthStateChange((_event, session) => setSession(session));
+  </script>
+</body>
+</html>

@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>회원가입 · 로그인</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="common.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg);
+      font-family: system-ui, -apple-system, "Malgun Gothic", sans-serif;
+      padding: 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 360px;
+      background: var(--box);
+      border-radius: 12px;
+      padding: 32px 28px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+    }
+    h1 { margin: 0 0 24px; font-size: 22px; text-align: center; }
+    label { display: block; font-size: 14px; margin-bottom: 6px; color: var(--text-2); }
+    input {
+      width: 100%;
+      padding: 10px 12px;
+      margin-bottom: 16px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      font-size: 15px;
+    }
+    input:focus { outline: none; border-color: var(--accent); }
+    button {
+      width: 100%;
+      padding: 12px;
+      border: none;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 16px;
+      cursor: pointer;
+    }
+    button:disabled { background: var(--accent-disabled); cursor: default; }
+    .switch { margin-top: 16px; text-align: center; font-size: 14px; color: var(--muted); }
+    .switch a { color: var(--accent-text); cursor: pointer; text-decoration: none; }
+    .message { margin-top: 16px; text-align: center; font-size: 15px; min-height: 20px; }
+    .message.success { color: var(--success); font-weight: bold; }
+    .message.error { color: var(--danger); }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1 id="title">로그인</h1>
+
+    <form id="authForm">
+      <div id="nameField" class="hidden">
+        <label for="name">이름</label>
+        <input type="text" id="name" autocomplete="name">
+      </div>
+
+      <label for="email">아이디(이메일)</label>
+      <input type="email" id="email" required autocomplete="email">
+
+      <label for="password">비밀번호</label>
+      <input type="password" id="password" required autocomplete="current-password">
+
+      <button type="submit" id="submitBtn">로그인</button>
+    </form>
+
+    <div class="switch">
+      <span id="switchText">계정이 없나요?</span>
+      <a id="switchLink">회원가입</a>
+    </div>
+
+    <div class="message" id="message"></div>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    let mode = 'login'; // 'signup' 또는 'login'
+
+    const title = document.getElementById('title');
+    const nameField = document.getElementById('nameField');
+    const submitBtn = document.getElementById('submitBtn');
+    const switchText = document.getElementById('switchText');
+    const switchLink = document.getElementById('switchLink');
+    const message = document.getElementById('message');
+    const form = document.getElementById('authForm');
+
+    function setMode(newMode) {
+      mode = newMode;
+      message.textContent = '';
+      message.className = 'message';
+      if (mode === 'signup') {
+        title.textContent = '회원가입';
+        submitBtn.textContent = '회원가입';
+        nameField.classList.remove('hidden');
+        switchText.textContent = '이미 계정이 있나요?';
+        switchLink.textContent = '로그인';
+      } else {
+        title.textContent = '로그인';
+        submitBtn.textContent = '로그인';
+        nameField.classList.add('hidden');
+        switchText.textContent = '계정이 없나요?';
+        switchLink.textContent = '회원가입';
+      }
+    }
+
+    // 기본은 로그인 화면, login.html?mode=signup 이면 회원가입 화면
+    setMode(new URLSearchParams(location.search).get('mode') === 'signup' ? 'signup' : 'login');
+
+    switchLink.addEventListener('click', () => {
+      setMode(mode === 'signup' ? 'login' : 'signup');
+    });
+
+    function showMessage(text, isSuccess) {
+      message.textContent = text;
+      message.className = 'message ' + (isSuccess ? 'success' : 'error');
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const name = document.getElementById('name').value.trim();
+      const email = document.getElementById('email').value.trim();
+      const password = document.getElementById('password').value;
+
+      submitBtn.disabled = true;
+      message.textContent = '';
+
+      let result;
+      if (mode === 'signup') {
+        result = await supabaseClient.auth.signUp({
+          email,
+          password,
+          options: { data: { name } }
+        });
+      } else {
+        result = await supabaseClient.auth.signInWithPassword({ email, password });
+      }
+
+      if (result.error) {
+        submitBtn.disabled = false;
+        showMessage(result.error.message, false);
+        return;
+      }
+
+      // 로그인/회원가입 성공 → 메인페이지로 이동
+      // (replace: 뒤로가기 시 로그인 화면으로 돌아오지 않도록)
+      location.replace('index.html');
+    });
+  </script>
+</body>
+</html>

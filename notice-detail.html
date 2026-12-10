@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>공지사항</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="common.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg);
+      font-family: system-ui, -apple-system, "Malgun Gothic", sans-serif;
+      padding: 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 640px;
+      background: var(--box);
+      border-radius: 12px;
+      padding: 32px 28px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+    }
+    h1 { margin: 0 0 8px; font-size: 22px; word-break: break-word; }
+    .meta {
+      font-size: 14px;
+      color: var(--muted);
+      padding-bottom: 16px;
+      margin-bottom: 20px;
+      border-bottom: 1px solid var(--line);
+    }
+    .content {
+      white-space: pre-wrap;
+      word-break: break-word;
+      line-height: 1.7;
+      color: var(--text);
+      margin-bottom: 32px;
+      min-height: 80px;
+    }
+    .status { text-align: center; color: var(--muted); margin: 24px 0; }
+    .status.error { color: var(--danger); }
+    .back {
+      display: inline-block;
+      padding: 10px 16px;
+      border: 1px solid var(--accent);
+      border-radius: 8px;
+      color: var(--accent-text);
+      text-decoration: none;
+      font-size: 14px;
+    }
+    .back:hover { background: var(--accent-soft); }
+    .bottom-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .edit-btn {
+      display: inline-block;
+      padding: 10px 16px;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      text-decoration: none;
+      font-size: 14px;
+    }
+    .edit-btn:hover { background: var(--accent-hover); }
+    .owner-actions { display: flex; gap: 8px; }
+    .owner-actions.hidden { display: none; }
+    .delete-btn {
+      padding: 10px 16px;
+      border: 1px solid var(--danger);
+      border-radius: 8px;
+      background: var(--box);
+      color: var(--danger);
+      font-size: 14px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .delete-btn:hover { background: var(--danger-soft); }
+    .delete-btn:disabled { opacity: 0.5; cursor: default; }
+    .post-nav {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 20px;
+      padding-top: 20px;
+      border-top: 1px solid var(--line);
+    }
+    .post-nav a {
+      flex: 1;
+      padding: 12px 14px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      color: var(--text-2);
+      text-decoration: none;
+      font-size: 14px;
+      min-width: 0;
+    }
+    .post-nav a.next { text-align: right; }
+    .post-nav a:hover { border-color: var(--accent); color: var(--accent-text); }
+    .post-nav .label { display: block; font-size: 12px; color: var(--faint); margin-bottom: 4px; }
+    .post-nav .nav-title { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .post-nav a.disabled {
+      opacity: 0.4;
+      pointer-events: none;
+      cursor: default;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <p class="status" id="status">불러오는 중...</p>
+
+    <article id="notice" class="hidden">
+      <h1 id="title"></h1>
+      <div class="meta" id="meta"></div>
+      <div class="content" id="content"></div>
+
+      <nav class="post-nav">
+        <a class="prev disabled" id="prevLink" aria-disabled="true">
+          <span class="label">← 이전 글</span>
+          <span class="nav-title" id="prevTitle">이전 글이 없습니다</span>
+        </a>
+        <a class="next disabled" id="nextLink" aria-disabled="true">
+          <span class="label">다음 글 →</span>
+          <span class="nav-title" id="nextTitle">다음 글이 없습니다</span>
+        </a>
+      </nav>
+    </article>
+
+    <div class="bottom-actions">
+      <a class="back" href="notice.html">← 목록으로</a>
+      <!-- 내가 쓴 글일 때만 보임 (처음엔 숨김) -->
+      <div class="owner-actions hidden" id="ownerActions">
+        <button type="button" class="delete-btn" id="deleteBtn">삭제</button>
+        <a class="edit-btn" id="editBtn">수정</a>
+      </div>
+    </div>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    const statusEl = document.getElementById('status');
+    const ownerActions = document.getElementById('ownerActions');
+    const editBtn = document.getElementById('editBtn');
+    const deleteBtn = document.getElementById('deleteBtn');
+    let postId = null;     // 이 글의 id
+    let postUserId = null; // 이 글을 쓴 사람의 uuid
+
+    function showStatus(text, isError) {
+      statusEl.textContent = text;
+      statusEl.classList.toggle('error', !!isError);
+    }
+
+    // 날짜 표시: 2026.11.24 14:05
+    function formatDate(value) {
+      if (!value) return '';
+      const d = new Date(value);
+      const pad = (n) => String(n).padStart(2, '0');
+      return d.getFullYear() + '.' + pad(d.getMonth() + 1) + '.' + pad(d.getDate()) +
+             ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    }
+
+    (async () => {
+      const id = new URLSearchParams(location.search).get('id');
+      if (!id) {
+        showStatus('잘못된 주소입니다.', true);
+        return;
+      }
+
+      const { data, error } = await supabaseClient
+        .from('notices')
+        .select('id, title, content, author_name, created_at, user_id')
+        .eq('id', id)
+        .maybeSingle();
+
+      if (error) {
+        showStatus(error.message, true);
+        return;
+      }
+      if (!data) {
+        showStatus('글을 찾을 수 없습니다.', true);
+        return;
+      }
+
+      document.getElementById('title').textContent = data.title;
+      document.getElementById('meta').textContent =
+        (data.author_name || '알 수 없음') + ' · ' + formatDate(data.created_at);
+      document.getElementById('content').textContent = data.content;
+      document.title = data.title + ' - 공지사항';
+
+      statusEl.classList.add('hidden');
+      document.getElementById('notice').classList.remove('hidden');
+
+      // 수정·삭제 버튼: 작성자 본인이거나 관리자 이메일일 때만 표시
+      postId = data.id;
+      postUserId = data.user_id;
+      const { data: sessionData } = await supabaseClient.auth.getSession();
+      updateEditBtn(sessionData.session);
+
+      loadNeighbors(data.id);
+    })();
+
+    // 버튼 표시 조건: (로그인함) 그리고 (작성자 본인 또는 관리자 이메일)
+    function updateEditBtn(session) {
+      const isAuthor = !!session && !!postUserId && session.user.id === postUserId;
+      const canManage = !!postId && (isAuthor || isAdminEmail(session));
+      if (canManage) {
+        editBtn.href = 'notice-edit.html?id=' + encodeURIComponent(postId);
+      } else {
+        editBtn.removeAttribute('href');
+      }
+      ownerActions.classList.toggle('hidden', !canManage);
+    }
+
+    // 삭제: 확인 → notices에서 삭제 → 목록으로 (취소하면 아무 일도 안 함)
+    deleteBtn.addEventListener('click', async () => {
+      if (!postId) return;
+      if (!confirm('정말 삭제하시겠습니까?')) return;
+
+      deleteBtn.disabled = true;
+
+      // 삭제된 행을 돌려받아서 실제로 지워졌는지 확인
+      // (권한이 없으면 오류 없이 0개가 지워지기 때문)
+      const { data, error } = await supabaseClient
+        .from('notices')
+        .delete()
+        .eq('id', postId)
+        .select('id');
+
+      if (error) {
+        deleteBtn.disabled = false;
+        alert(error.message);
+        return;
+      }
+      if (!data || data.length === 0) {
+        deleteBtn.disabled = false;
+        alert('삭제 권한이 없거나 이미 삭제된 글입니다.');
+        return;
+      }
+
+      // replace: 뒤로가기 시 삭제된 글 화면으로 돌아오지 않도록
+      location.replace('notice.html');
+    });
+
+    // 이 페이지에서 로그아웃/로그인하면 버튼도 바로 숨김/표시
+    supabaseClient.auth.onAuthStateChange((_event, session) => updateEditBtn(session));
+
+    // 이전 글(id가 바로 작은 글) / 다음 글(id가 바로 큰 글) 찾기
+    // 중간 글이 삭제돼 번호가 비어 있어도 가장 가까운 글로 연결됨
+    async function loadNeighbors(id) {
+      const [prev, next] = await Promise.all([
+        supabaseClient.from('notices').select('id, title')
+          .lt('id', id).order('id', { ascending: false }).limit(1).maybeSingle(),
+        supabaseClient.from('notices').select('id, title')
+          .gt('id', id).order('id', { ascending: true }).limit(1).maybeSingle()
+      ]);
+
+      setNavLink('prevLink', 'prevTitle', prev.data);
+      setNavLink('nextLink', 'nextTitle', next.data);
+    }
+
+    function setNavLink(linkId, titleId, post) {
+      if (!post) return; // 없으면 흐린(눌러도 안 되는) 상태 유지
+      const link = document.getElementById(linkId);
+      link.href = 'notice-detail.html?id=' + encodeURIComponent(post.id);
+      link.classList.remove('disabled');
+      link.removeAttribute('aria-disabled');
+      document.getElementById(titleId).textContent = post.title;
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>자유게시판</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="common.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg);
+      font-family: system-ui, -apple-system, "Malgun Gothic", sans-serif;
+      padding: 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 480px;
+      background: var(--box);
+      border-radius: 12px;
+      padding: 32px 28px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+    }
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 24px;
+    }
+    h1 { margin: 0; font-size: 22px; }
+    .write-btn {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 14px;
+      text-decoration: none;
+    }
+    .write-btn:hover { background: var(--accent-hover); }
+    .write-btn svg { width: 16px; height: 16px; }
+    .write-btn.hidden { display: none; }
+    /* 손님용: "로그인 후 이용" (누르면 로그인 화면으로) */
+    .write-btn.guest { background: var(--box); color: var(--muted); border: 1px solid var(--line-strong); }
+    .write-btn.guest:hover { background: var(--box-soft); color: var(--accent-text); border-color: var(--accent); }
+    .board-list { list-style: none; margin: 0 0 24px; padding: 0; border-top: 1px solid var(--line); }
+    .board-list:empty { display: none; }
+    .board-list li { border-bottom: 1px solid var(--line); }
+    .board-list a {
+      display: block;
+      padding: 14px 4px;
+      color: var(--text);
+      text-decoration: none;
+    }
+    .board-list .title-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .notice-badge {
+      flex-shrink: 0;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #ef4444;
+      color: #fff;
+      font-size: 12px;
+      font-weight: bold;
+      line-height: 1.4;
+    }
+    .board-list li.is-notice { background: var(--danger-soft); }
+    .board-list li.is-notice .title { font-weight: bold; }
+    .board-list .title {
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    /* 제목 옆 좋아요 수 (♥ 3) */
+    .board-list .like-count {
+      flex-shrink: 0;
+      font-size: 12px;
+      color: #ef4444;
+    }
+    .board-list .like-count:empty { display: none; }
+    .board-list .meta {
+      display: block;
+      margin-top: 4px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .board-list a:hover { background: var(--box-soft); }
+    .board-list a:hover .title { color: var(--accent-text); }
+    .more-btn {
+      display: block;
+      width: 100%;
+      padding: 12px;
+      margin-bottom: 24px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      background: var(--box);
+      color: var(--text-2);
+      font-size: 15px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .more-btn:hover { border-color: var(--accent); color: var(--accent-text); }
+    .more-btn:disabled { color: var(--faint); border-color: var(--line); cursor: default; }
+    .more-btn.hidden { display: none; }
+    .search-form { display: flex; gap: 8px; margin-bottom: 16px; }
+    .search-form input {
+      flex: 1;
+      min-width: 0;
+      padding: 10px 12px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      font-size: 15px;
+      font-family: inherit;
+    }
+    .search-form input:focus { outline: none; border-color: var(--accent); }
+    .search-form button {
+      flex-shrink: 0;
+      padding: 10px 16px;
+      border: none;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 15px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .search-form button:hover { background: var(--accent-hover); }
+    .empty { text-align: center; color: var(--muted); margin-bottom: 24px; }
+    .empty.error { color: var(--danger); }
+    .back { display: block; text-align: center; color: var(--accent-text); text-decoration: none; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="card-head">
+      <h1>자유게시판</h1>
+      <!-- 로그인한 사람: 글쓰기 / 손님: 로그인 후 이용 (처음엔 둘 다 숨김) -->
+      <a class="write-btn guest hidden" id="guestWriteBtn" href="login.html">로그인 후 이용</a>
+      <a class="write-btn hidden" id="writeBtn" href="board-write.html" title="글쓰기">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 20h9"/>
+          <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
+        </svg>
+        글쓰기
+      </a>
+    </div>
+    <!-- 제목 검색: 버튼을 누르거나 엔터를 치면 검색 -->
+    <form class="search-form" id="searchForm">
+      <input type="search" id="searchInput" placeholder="제목 검색" aria-label="제목 검색">
+      <button type="submit">검색</button>
+    </form>
+    <ul class="board-list" id="boardList"></ul>
+    <p class="empty" id="status">불러오는 중...</p>
+    <button type="button" class="more-btn hidden" id="moreBtn">다음 페이지</button>
+    <a class="back" href="index.html">← 홈으로</a>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    const writeBtn = document.getElementById('writeBtn');
+    const guestWriteBtn = document.getElementById('guestWriteBtn');
+    const boardList = document.getElementById('boardList');
+    const statusEl = document.getElementById('status');
+    const moreBtn = document.getElementById('moreBtn');
+
+    // 로그인한 사람: 글쓰기 버튼 / 손님: "로그인 후 이용" 버튼
+    function applySession(session) {
+      writeBtn.classList.toggle('hidden', !session);
+      guestWriteBtn.classList.toggle('hidden', !!session);
+    }
+    // 로그인 상태는 common.js의 getCurrentSession()으로 읽음 (못 읽으면 손님)
+    getCurrentSession().then(applySession);
+    supabaseClient.auth.onAuthStateChange((_event, session) => applySession(session));
+
+    // 날짜 표시: 2026.11.24
+    function formatDate(value) {
+      if (!value) return '';
+      const d = new Date(value);
+      const pad = (n) => String(n).padStart(2, '0');
+      return d.getFullYear() + '.' + pad(d.getMonth() + 1) + '.' + pad(d.getDate());
+    }
+
+    const PAGE_SIZE = 5;
+    let loadedCount = 0; // 지금까지 화면에 붙인 글 수
+    let keyword = '';    // 지금 적용된 검색어 (빈 문자열이면 전체 목록)
+    let requestNo = 0;   // 늦게 도착한 이전 요청의 결과를 버리기 위한 번호
+
+    const searchForm = document.getElementById('searchForm');
+    const searchInput = document.getElementById('searchInput');
+
+    // ilike에서 특별한 뜻이 있는 기호(% _ \) 앞에 \ 를 붙여서 글자 그대로 찾게 함
+    //   %  : 아무 글자 여러 개
+    //   _  : 아무 글자 한 개
+    //   \  : 이스케이프 기호 자체
+    function escapeLike(text) {
+      return text.replace(/[\\%_]/g, '\\$&');
+    }
+
+    // 검색: 버튼 클릭이나 엔터 → 목록을 비우고 처음부터 다시 불러오기
+    // 검색창이 비어 있으면 전체 목록으로 돌아감
+    searchForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      keyword = searchInput.value.trim();
+      loadedCount = 0;
+      boardList.innerHTML = '';
+      moreBtn.classList.add('hidden');
+      statusEl.classList.remove('error');
+      statusEl.textContent = '불러오는 중...';
+      statusEl.style.display = '';
+      loadPosts();
+    });
+
+    // 다음 페이지: 다음 5개를 기존 목록 아래에 이어 붙이기
+    moreBtn.addEventListener('click', () => loadPosts());
+
+    // 글 목록 불러오기 (공지 먼저, 그 안에서 최신순)
+    async function loadPosts() {
+      const myRequest = ++requestNo;
+
+      if (loadedCount > 0) {
+        moreBtn.disabled = true;
+        moreBtn.textContent = '불러오는 중...';
+      }
+
+      let query = supabaseClient
+        .from('board')
+        .select('id, title, author_name, created_at, is_notice, is_secret');
+
+      // 검색어가 있으면 제목에 그 글자가 들어간 글만 (대소문자 구분 없음)
+      if (keyword) query = query.ilike('title', '%' + escapeLike(keyword) + '%');
+
+      // 5개보다 1개 더 요청해서, 다음 페이지가 있는지 확인
+      const { data, error } = await query
+        .order('is_notice', { ascending: false })   // 공지(true) 먼저
+        .order('created_at', { ascending: false })  // 그 안에서 최신순
+        .range(loadedCount, loadedCount + PAGE_SIZE);
+
+      // 그 사이에 새 검색을 했으면 이 결과는 버림
+      if (myRequest !== requestNo) return;
+
+      moreBtn.disabled = false;
+      moreBtn.textContent = '다음 페이지';
+
+      if (error) {
+        // 세션 없음 오류는 보여주지 않음 (손님은 목록을 그대로 볼 수 있어야 함)
+        statusEl.textContent = visibleErrorMessage(error) || '글 목록을 불러오지 못했습니다. 새로고침해 주세요.';
+        statusEl.classList.add('error');
+        statusEl.style.display = '';
+        return;
+      }
+
+      const hasMore = data.length > PAGE_SIZE;
+      const pageItems = data.slice(0, PAGE_SIZE);
+
+      if (loadedCount === 0 && pageItems.length === 0) {
+        statusEl.textContent = keyword ? '검색 결과가 없습니다' : '등록된 글이 없습니다.';
+        statusEl.style.display = '';
+        return;
+      }
+
+      statusEl.style.display = 'none';
+      appendPosts(pageItems);
+      loadLikeCounts(pageItems.map((p) => p.id));
+      loadedCount += pageItems.length;
+      moreBtn.classList.toggle('hidden', !hasMore);
+    }
+
+    // 목록 아래에 글 추가
+    function appendPosts(list) {
+      for (const post of list) {
+        const li = document.createElement('li');
+        const a = document.createElement('a');
+        a.href = 'board-detail.html?id=' + encodeURIComponent(post.id);
+
+        // 제목 줄: (공지면) "공지" 배지 + 제목
+        const titleRow = document.createElement('span');
+        titleRow.className = 'title-row';
+        if (post.is_notice) {
+          const badge = document.createElement('span');
+          badge.className = 'notice-badge';
+          badge.textContent = '공지';
+          titleRow.appendChild(badge);
+        }
+        const title = document.createElement('span');
+        title.className = 'title';
+        // 비밀글이면 제목 앞에 자물쇠 표시
+        // (걸러내지 않음: 볼 수 있는 글만 데이터베이스가 보내줌)
+        title.textContent = (post.is_secret ? '🔒 ' : '') + post.title;
+        titleRow.appendChild(title);
+
+        // 좋아요 수: 처음엔 비워 두고, 개수를 불러오면 채움 (loadLikeCounts)
+        const likeCount = document.createElement('span');
+        likeCount.className = 'like-count';
+        likeCount.dataset.boardId = post.id;
+        titleRow.appendChild(likeCount);
+
+        const meta = document.createElement('span');
+        meta.className = 'meta';
+        meta.textContent = (post.author_name || '익명') + ' · ' + formatDate(post.created_at);
+
+        if (post.is_notice) li.classList.add('is-notice');
+        a.append(titleRow, meta);
+        li.appendChild(a);
+        boardList.appendChild(li);
+      }
+    }
+
+    // 이번에 붙인 글들의 좋아요 수를 한 번에 불러와 제목 옆에 "♥ 3"으로 표시
+    async function loadLikeCounts(boardIds) {
+      if (boardIds.length === 0) return;
+
+      const { data, error } = await supabaseClient
+        .from('likes')
+        .select('board_id')
+        .in('board_id', boardIds);
+
+      if (error) return; // 좋아요 수를 못 불러와도 목록은 그대로 보여줌
+
+      const counts = new Map(); // board_id → 개수
+      for (const row of data || []) {
+        const key = String(row.board_id);
+        counts.set(key, (counts.get(key) || 0) + 1);
+      }
+
+      // 그 사이 검색으로 목록이 바뀌었으면 해당 칸이 없으므로 자연히 건너뜀
+      for (const id of boardIds) {
+        const el = boardList.querySelector('.like-count[data-board-id="' + CSS.escape(String(id)) + '"]');
+        if (el) el.textContent = '♥ ' + (counts.get(String(id)) || 0);
+      }
+    }
+
+    loadPosts();
+  </script>
+</body>
+</html>

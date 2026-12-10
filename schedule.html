@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>내 스케줄</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="common.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      background: var(--bg);
+      font-family: system-ui, -apple-system, "Malgun Gothic", sans-serif;
+      padding: 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 1000px;
+      background: var(--box);
+      border-radius: 12px;
+      padding: 32px 28px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+    }
+    h1 { margin: 0 0 20px; font-size: 22px; }
+    h2 { margin: 0 0 12px; font-size: 17px; }
+    section + section { margin-top: 32px; }
+    [hidden] { display: none !important; }
+
+    /* ───── 일정 추가 폼 ───── */
+    .add-form {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px 12px;
+      padding: 16px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+    }
+    .add-form input[type="text"], .add-form input[type="time"] {
+      padding: 10px 12px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      background: var(--box);
+      color: var(--text);
+      font-size: 15px;
+      font-family: inherit;
+    }
+    .add-form input[type="text"] { flex: 1 1 220px; min-width: 0; }
+    .add-form input:focus { outline: none; border-color: var(--accent); }
+    .add-form input.invalid { border-color: var(--danger); }
+    .days { display: flex; flex-wrap: wrap; gap: 6px; }
+    .days.invalid .day-chip span { border-color: var(--danger); }
+    .day-chip { position: relative; cursor: pointer; }
+    .day-chip input { position: absolute; opacity: 0; width: 0; height: 0; }
+    .day-chip span {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 36px; height: 36px;
+      border: 1px solid var(--line-strong); border-radius: 50%;
+      color: var(--text-2); font-size: 14px; user-select: none;
+    }
+    .day-chip input:checked + span { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .day-chip input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .day-chip.sun span { color: var(--danger); }
+    .day-chip.sun input:checked + span { color: #fff; }
+    .add-btn {
+      padding: 10px 22px;
+      border: none;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 15px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .add-btn:hover:not(:disabled) { background: var(--accent-hover); }
+    .add-btn:disabled { background: var(--accent-disabled); cursor: default; }
+    .message { margin: 10px 0 0; font-size: 14px; min-height: 20px; }
+    .message.error { color: var(--danger); }
+    .message.success { color: var(--success); }
+
+    /* ───── 이번 주 7칸 ───── */
+    .week-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+    .week-range { font-size: 13px; color: var(--muted); }
+    .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+    .day-col {
+      min-height: 160px;
+      padding: 10px 8px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--box-soft);
+    }
+    .day-col.today { border: 2px solid var(--accent); padding: 9px 7px; }
+    .day-title { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px; font-size: 14px; font-weight: bold; color: var(--text); }
+    .day-title .date { font-size: 12px; font-weight: normal; color: var(--muted); }
+    .day-col.sun .day-title .name { color: var(--danger); }
+    .today-badge { margin-left: 4px; padding: 1px 6px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 11px; font-weight: normal; }
+    .day-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+    .day-items li label {
+      display: flex; align-items: flex-start; gap: 6px;
+      padding: 6px; border-radius: 6px; background: var(--box);
+      font-size: 13px; cursor: pointer;
+    }
+    .day-items input { margin: 2px 0 0; flex-shrink: 0; cursor: pointer; }
+    .day-items input:disabled { cursor: default; }
+    .day-items .time { display: block; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .day-items .title { color: var(--text); word-break: break-word; }
+    .day-items li.done .title { text-decoration: line-through; color: var(--faint); }
+    .day-empty { margin: 0; font-size: 12px; color: var(--faint); }
+
+    /* ───── 이번 주 완료율 ───── */
+    .rate-text { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 14px; color: var(--text-2); }
+    .rate-text strong { color: var(--accent-text); font-size: 18px; }
+    .bar { height: 14px; border-radius: 999px; background: var(--line); overflow: hidden; }
+    .bar-fill { height: 100%; width: 0; border-radius: 999px; background: var(--accent); transition: width 0.3s; }
+
+    /* ───── 내 일정 목록 ───── */
+    .list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+    .list li { display: flex; align-items: center; gap: 12px; padding: 12px 4px; border-bottom: 1px solid var(--line); }
+    .list .info { flex: 1; min-width: 0; }
+    .list .title { font-size: 15px; color: var(--text); word-break: break-word; }
+    .list li.stopped .title { color: var(--faint); }
+    .list .meta { margin-top: 2px; font-size: 13px; color: var(--muted); }
+    .list .stopped-tag { margin-left: 6px; color: var(--warn); }
+    .small-btn {
+      flex-shrink: 0;
+      padding: 5px 10px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--box);
+      color: var(--text-2);
+      font-size: 13px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .small-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-text); }
+    .small-btn.del { color: var(--danger); }
+    .small-btn.del:hover:not(:disabled) { border-color: var(--danger); background: var(--danger-soft); color: var(--danger); }
+    .small-btn:disabled { opacity: 0.5; cursor: default; }
+    .empty { padding: 20px 0; margin: 0; text-align: center; color: var(--faint); font-size: 14px; }
+    .empty.error { color: var(--danger); }
+
+    /* ───── 최근 12주 완료 기록 ───── */
+    .history {
+      /* 칸 색: 0개 = 연한 회색, 1개·2개·3개 이상 = 점점 진한 초록 */
+      --heat-0: var(--line);
+      --heat-1: #bbf7d0;
+      --heat-2: #4ade80;
+      --heat-3: #15803d;
+    }
+    [data-theme="dark"] .history {
+      --heat-1: #14532d;
+      --heat-2: #1f8a46;
+      --heat-3: #4ade80;
+    }
+    .history-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+    .streak { font-size: 14px; color: var(--text-2); }
+    .streak strong { color: var(--success); font-size: 20px; }
+    .heat-wrap { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
+    .heat-days, .heatmap {
+      display: grid;
+      grid-template-rows: repeat(7, 16px); /* 세로 7칸: 일~토 */
+      gap: 4px;
+    }
+    .heat-days { font-size: 11px; color: var(--muted); line-height: 16px; }
+    .heatmap { grid-auto-flow: column; grid-auto-columns: 16px; } /* 가로 12주 */
+    .heat-cell { width: 16px; height: 16px; border-radius: 3px; background: var(--heat-0); }
+    .heat-cell.l1 { background: var(--heat-1); }
+    .heat-cell.l2 { background: var(--heat-2); }
+    .heat-cell.l3 { background: var(--heat-3); }
+    .heat-cell.future { background: transparent; } /* 아직 오지 않은 날 */
+    .heat-cell.today { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .heat-box { display: inline-block; max-width: 100%; } /* 그래프와 색 안내의 폭을 맞춤 */
+    .heat-legend { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+    .heat-legend .heat-cell { width: 12px; height: 12px; }
+    .heat-legend span:first-child { margin-right: 2px; }
+    .heat-legend span:last-child { margin-left: 2px; }
+
+    @media (max-width: 760px) {
+      .week { grid-template-columns: 1fr; }
+      .day-col { min-height: 0; }
+    }
+    /* 로그인 확인이 끝나기 전에는 화면을 숨김 */
+    #content-area { visibility: hidden; }
+  </style>
+</head>
+<body>
+  <div class="card" id="content-area">
+    <h1>내 스케줄</h1>
+
+    <!-- 위쪽: 일정 추가 -->
+    <section>
+      <form class="add-form" id="addForm">
+        <input type="text" id="titleInput" placeholder="일정 제목 (예: 영어 단어 외우기)" aria-label="일정 제목" maxlength="50" autocomplete="off">
+        <input type="time" id="timeInput" aria-label="시간">
+        <div class="days" id="daysBox" role="group" aria-label="반복할 요일"></div>
+        <button type="submit" class="add-btn" id="addBtn">추가</button>
+      </form>
+      <p class="message" id="message" aria-live="polite"></p>
+    </section>
+
+    <!-- 가운데: 이번 주 -->
+    <section>
+      <div class="week-head">
+        <h2>이번 주</h2>
+        <span class="week-range" id="weekRange"></span>
+      </div>
+      <div class="week" id="week"></div>
+    </section>
+
+    <!-- 아래쪽: 이번 주 완료율 -->
+    <section>
+      <h2>이번 주 완료율</h2>
+      <div class="rate-text">
+        <span id="rateCount">0 / 0칸</span>
+        <strong id="ratePercent">0%</strong>
+      </div>
+      <div class="bar" role="progressbar" aria-label="이번 주 완료율" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="bar">
+        <div class="bar-fill" id="barFill"></div>
+      </div>
+    </section>
+
+    <!-- 아래쪽: 내 일정 목록 -->
+    <section>
+      <h2>내 일정</h2>
+      <ul class="list" id="list"></ul>
+      <p class="empty" id="emptyMsg">불러오는 중...</p>
+    </section>
+
+    <!-- 아래쪽: 최근 12주 완료 기록 -->
+    <section class="history">
+      <div class="history-head">
+        <h2>최근 12주 완료 기록</h2>
+        <span class="streak">연속 <strong id="streak">0</strong>일</span>
+      </div>
+      <div class="heat-box">
+      <div class="heat-wrap">
+        <div class="heat-days" aria-hidden="true">
+          <span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span>
+        </div>
+        <div class="heatmap" id="heatmap" role="img" aria-label="최근 12주 날짜별 완료 개수"></div>
+      </div>
+      <div class="heat-legend" aria-hidden="true">
+        <span>적음</span>
+        <i class="heat-cell"></i><i class="heat-cell l1"></i><i class="heat-cell l2"></i><i class="heat-cell l3"></i>
+        <span>많음</span>
+      </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    const DAY_NAMES = ['일', '월', '화', '수', '목', '금', '토']; // 요일 번호: 0=일 ~ 6=토
+
+    const addForm = document.getElementById('addForm');
+    const titleInput = document.getElementById('titleInput');
+    const timeInput = document.getElementById('timeInput');
+    const daysBox = document.getElementById('daysBox');
+    const addBtn = document.getElementById('addBtn');
+    const message = document.getElementById('message');
+    const weekEl = document.getElementById('week');
+    const weekRangeEl = document.getElementById('weekRange');
+    const rateCount = document.getElementById('rateCount');
+    const ratePercent = document.getElementById('ratePercent');
+    const bar = document.getElementById('bar');
+    const barFill = document.getElementById('barFill');
+    const listEl = document.getElementById('list');
+    const emptyMsg = document.getElementById('emptyMsg');
+
+    let currentSession = null;
+    let schedules = [];       // 내 일정 전체
+    let doneMap = new Map();  // 'schedule_id|YYYY-MM-DD' → 완료 기록 id (이번 주 것만)
+    let loaded = false;
+    let adding = false;
+    const busy = new Set();   // 저장 중인 체크박스·버튼 (두 번 눌러도 한 번만 처리)
+
+    // ───── 날짜 도우미: 모두 한국 시간 기준 'YYYY-MM-DD' 문자열로 다룸 ─────
+
+    // 한국 시간으로 오늘 날짜
+    function todayKST() {
+      // en-CA 형식이 YYYY-MM-DD
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit',
+      }).format(new Date());
+    }
+
+    // 'YYYY-MM-DD' ↔ 날짜 계산용 값 (UTC 자정으로 다뤄서 시간대 영향을 받지 않음)
+    function toUTC(ymd) {
+      const [y, m, d] = ymd.split('-').map(Number);
+      return new Date(Date.UTC(y, m - 1, d));
+    }
+    function toYMD(date) {
+      return date.toISOString().slice(0, 10);
+    }
+    function addDays(ymd, n) {
+      const d = toUTC(ymd);
+      d.setUTCDate(d.getUTCDate() + n);
+      return toYMD(d);
+    }
+    function dayOfWeek(ymd) {
+      return toUTC(ymd).getUTCDay(); // 0=일 ~ 6=토
+    }
+
+    // 이번 주 일요일 ~ 토요일 날짜 7개 (한국 시간 기준)
+    const today = todayKST();
+    const weekStart = addDays(today, -dayOfWeek(today));
+    const weekDates = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+    const weekEnd = weekDates[6];
+
+    const mmdd = (ymd) => ymd.slice(5);                      // '12-08'
+    const mdDot = (ymd) => ymd.slice(5).replace('-', '.');   // '12.08'
+    const hhmm = (t) => (t ? String(t).slice(0, 5) : '');    // '09:00:00' → '09:00'
+
+    // days 문자열 "1,3,5" → [1, 3, 5]
+    function parseDays(days) {
+      return String(days || '')
+        .split(',')
+        .map((s) => Number(s.trim()))
+        .filter((n) => Number.isInteger(n) && n >= 0 && n <= 6);
+    }
+
+    // 그 날짜에 보여줄 일정인지: 요일이 맞고, end_date가 비었거나 그 날짜 이후(그날 포함)
+    function isActiveOn(s, ymd) {
+      return parseDays(s.days).includes(dayOfWeek(ymd)) && (!s.end_date || s.end_date >= ymd);
+    }
+
+    function showMessage(text, type) {
+      message.textContent = text;
+      message.className = 'message' + (type ? ' ' + type : '');
+    }
+
+    // Supabase 오류를 읽기 쉬운 문구로
+    function friendlyError(error) {
+      const text = (error && error.message) || '';
+      if (text.includes('schedule_done_once')) return '이미 완료 체크했습니다';
+      return visibleErrorMessage(error) || '로그인이 필요합니다';
+    }
+
+    // ───── 요일 체크박스 7개 ─────
+    DAY_NAMES.forEach((name, i) => {
+      const label = document.createElement('label');
+      label.className = 'day-chip' + (i === 0 ? ' sun' : '');
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.name = 'day';
+      input.value = String(i);
+      input.setAttribute('aria-label', name + '요일');
+      input.addEventListener('change', () => daysBox.classList.remove('invalid'));
+      const span = document.createElement('span');
+      span.textContent = name;
+      label.append(input, span);
+      daysBox.appendChild(label);
+    });
+
+    // ───── 그리기 ─────
+    function render() {
+      renderWeek();
+      renderList();
+    }
+
+    // 이번 주 7칸 + 완료율
+    function renderWeek() {
+      weekRangeEl.textContent = mdDot(weekStart) + ' ~ ' + mdDot(weekEnd);
+      weekEl.innerHTML = '';
+      let total = 0;
+      let done = 0;
+
+      for (const ymd of weekDates) {
+        const col = document.createElement('div');
+        const dow = dayOfWeek(ymd);
+        col.className = 'day-col' + (dow === 0 ? ' sun' : '') + (ymd === today ? ' today' : '');
+
+        const title = document.createElement('div');
+        title.className = 'day-title';
+        const name = document.createElement('span');
+        name.className = 'name';
+        name.textContent = DAY_NAMES[dow];
+        if (ymd === today) {
+          const badge = document.createElement('span');
+          badge.className = 'today-badge';
+          badge.textContent = '오늘';
+          name.appendChild(badge);
+        }
+        const date = document.createElement('span');
+        date.className = 'date';
+        date.textContent = mdDot(ymd);
+        title.append(name, date);
+        col.appendChild(title);
+
+        // 이 날 할 일정 (시간순)
+        const items = schedules
+          .filter((s) => isActiveOn(s, ymd))
+          .sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')));
+
+        if (!loaded) {
+          // 불러오기 전에는 비워 둠
+        } else if (items.length === 0) {
+          const p = document.createElement('p');
+          p.className = 'day-empty';
+          p.textContent = '일정 없음';
+          col.appendChild(p);
+        } else {
+          const ul = document.createElement('ul');
+          ul.className = 'day-items';
+          for (const s of items) {
+            const key = s.id + '|' + ymd;
+            const isDone = doneMap.has(key);
+            total++;
+            if (isDone) done++;
+
+            const li = document.createElement('li');
+            if (isDone) li.className = 'done';
+            const label = document.createElement('label');
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.checked = isDone;
+            cb.disabled = busy.has(key);
+            cb.addEventListener('change', () => toggleDone(s, ymd, cb.checked));
+            const text = document.createElement('span');
+            const time = document.createElement('span');
+            time.className = 'time';
+            time.textContent = hhmm(s.time);
+            const t = document.createElement('span');
+            t.className = 'title';
+            t.textContent = s.title;
+            text.append(time, t);
+            label.append(cb, text);
+            li.appendChild(label);
+            ul.appendChild(li);
+          }
+          col.appendChild(ul);
+        }
+        weekEl.appendChild(col);
+      }
+
+      // 완료율 = 완료한 칸 / 전체 칸
+      const percent = total ? Math.round((done / total) * 100) : 0;
+      rateCount.textContent = done + ' / ' + total + '칸';
+      ratePercent.textContent = percent + '%';
+      barFill.style.width = percent + '%';
+      bar.setAttribute('aria-valuenow', String(percent));
+    }
+
+    // 내 일정 목록
+    function renderList() {
+      if (!loaded) return;
+      listEl.innerHTML = '';
+      emptyMsg.classList.remove('error');
+      if (schedules.length === 0) {
+        emptyMsg.textContent = '아직 일정이 없습니다. 위에서 추가해 보세요.';
+        emptyMsg.hidden = false;
+        return;
+      }
+      emptyMsg.hidden = true;
+
+      const sorted = schedules.slice().sort((a, b) =>
+        (a.end_date ? 1 : 0) - (b.end_date ? 1 : 0) ||                 // 하는 중인 일정 먼저
+        String(a.time || '').localeCompare(String(b.time || '')));
+
+      for (const s of sorted) {
+        const li = document.createElement('li');
+        if (s.end_date) li.className = 'stopped';
+
+        const info = document.createElement('div');
+        info.className = 'info';
+        const title = document.createElement('div');
+        title.className = 'title';
+        title.textContent = s.title;
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        const days = parseDays(s.days).sort((a, b) => a - b).map((d) => DAY_NAMES[d]).join('·');
+        meta.textContent = [hhmm(s.time), days].filter(Boolean).join(' · ');
+        if (s.end_date) {
+          const tag = document.createElement('span');
+          tag.className = 'stopped-tag';
+          tag.textContent = mmdd(s.end_date) + '까지 (그만둠)';
+          meta.appendChild(tag);
+        }
+        info.append(title, meta);
+
+        const stopBtn = document.createElement('button');
+        stopBtn.type = 'button';
+        stopBtn.className = 'small-btn';
+        stopBtn.textContent = s.end_date ? '다시 하기' : '그만하기';
+        stopBtn.disabled = busy.has('s' + s.id);
+        stopBtn.addEventListener('click', () => (s.end_date ? restart(s) : stop(s)));
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'small-btn del';
+        delBtn.textContent = '삭제';
+        delBtn.disabled = busy.has('s' + s.id);
+        delBtn.setAttribute('aria-label', '"' + s.title + '" 삭제');
+        delBtn.addEventListener('click', () => remove(s));
+
+        li.append(info, stopBtn, delBtn);
+        listEl.appendChild(li);
+      }
+    }
+
+    // ───── 불러오기: 내 일정 + 이번 주 완료 기록 ─────
+    async function loadAll() {
+      const userId = currentSession.user.id;
+      const [sRes, dRes] = await Promise.all([
+        supabaseClient
+          .from('schedules')
+          .select('id, title, days, time, end_date')
+          .eq('user_id', userId),
+        supabaseClient
+          .from('schedule_done')
+          .select('id, schedule_id, done_on')
+          .eq('user_id', userId)
+          .gte('done_on', weekStart)
+          .lte('done_on', weekEnd),
+      ]);
+
+      const error = sRes.error || dRes.error;
+      if (error) {
+        emptyMsg.textContent = friendlyError(error);
+        emptyMsg.classList.add('error');
+        emptyMsg.hidden = false;
+        return;
+      }
+
+      schedules = sRes.data || [];
+      doneMap = new Map();
+      for (const d of dRes.data || []) doneMap.set(d.schedule_id + '|' + d.done_on, d.id);
+      loaded = true;
+      render();
+    }
+
+    // ───── 일정 추가 ─────
+    titleInput.addEventListener('input', () => { titleInput.classList.remove('invalid'); showMessage(''); });
+    timeInput.addEventListener('input', () => { timeInput.classList.remove('invalid'); showMessage(''); });
+
+    addForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (adding) return;
+
+      const title = titleInput.value.trim();
+      const time = timeInput.value; // 'HH:MM'
+      const days = [...daysBox.querySelectorAll('input:checked')].map((c) => c.value).join(','); // "1,3,5"
+
+      titleInput.classList.remove('invalid');
+      timeInput.classList.remove('invalid');
+      daysBox.classList.remove('invalid');
+      if (!title) {
+        titleInput.classList.add('invalid');
+        showMessage('일정 제목을 입력해주세요', 'error');
+        titleInput.focus();
+        return;
+      }
+      if (!time) {
+        timeInput.classList.add('invalid');
+        showMessage('시간을 정해주세요', 'error');
+        timeInput.focus();
+        return;
+      }
+      if (!days) {
+        daysBox.classList.add('invalid');
+        showMessage('반복할 요일을 하나 이상 골라주세요', 'error');
+        return;
+      }
+
+      adding = true;
+      addBtn.disabled = true;
+      showMessage('');
+
+      // title, days, time만 보냄 (user_id는 데이터베이스가 채움)
+      const { data, error } = await supabaseClient
+        .from('schedules')
+        .insert({ title, days, time })
+        .select('id, title, days, time, end_date')
+        .single();
+
+      adding = false;
+      addBtn.disabled = false;
+
+      if (error) {
+        showMessage(friendlyError(error), 'error');
+        return;
+      }
+      schedules.push(data);
+      render();
+
+      titleInput.value = '';
+      timeInput.value = '';
+      daysBox.querySelectorAll('input').forEach((c) => { c.checked = false; });
+      titleInput.focus();
+      showMessage('추가했습니다', 'success');
+    });
+
+    // ───── 완료 체크 / 체크 풀기 ─────
+    async function toggleDone(s, ymd, checked) {
+      const key = s.id + '|' + ymd;
+      if (busy.has(key)) return;
+      busy.add(key);
+      showMessage('');
+      render(); // 저장 중에는 체크박스를 못 누르게
+
+      let errorText = '';
+      if (checked) {
+        // 그 칸의 날짜로 완료 기록 저장 (user_id는 데이터베이스가 채움)
+        const { data, error } = await supabaseClient
+          .from('schedule_done')
+          .insert({ schedule_id: s.id, done_on: ymd })
+          .select('id')
+          .single();
+        if (error) errorText = friendlyError(error);
+        else { doneMap.set(key, data.id); changeHistory(ymd, 1); }
+      } else {
+        // 그 칸의 완료 기록 지우기 (권한이 없으면 오류 없이 0줄)
+        const { data, error } = await supabaseClient
+          .from('schedule_done')
+          .delete()
+          .eq('schedule_id', s.id)
+          .eq('done_on', ymd)
+          .select('id');
+        if (error) errorText = friendlyError(error);
+        else if (!data || data.length === 0) errorText = '권한이 없습니다';
+        else { doneMap.delete(key); changeHistory(ymd, -1); }
+      }
+
+      busy.delete(key);
+      if (errorText) showMessage(errorText, 'error');
+      render(); // 실패했으면 원래 체크 상태로 돌아감
+    }
+
+    // ───── 그만하기 / 다시 하기 ─────
+    async function setEndDate(s, endDate) {
+      const key = 's' + s.id;
+      if (busy.has(key)) return;
+      busy.add(key);
+      showMessage('');
+      render();
+
+      const { data, error } = await supabaseClient
+        .from('schedules')
+        .update({ end_date: endDate })
+        .eq('id', s.id)
+        .select('id, end_date');
+
+      busy.delete(key);
+      if (error) showMessage(friendlyError(error), 'error');
+      else if (!data || data.length === 0) showMessage('권한이 없습니다', 'error');
+      else s.end_date = data[0].end_date;
+      render();
+    }
+
+    function stop(s) {
+      if (!confirm('"' + s.title + '" 일정을 오늘까지만 할까요?\n완료 기록은 그대로 남습니다.')) return;
+      setEndDate(s, todayKST()); // 한국 시간 기준 오늘
+    }
+
+    function restart(s) {
+      setEndDate(s, null); // end_date 비우기
+    }
+
+    // ───── 삭제 ─────
+    async function remove(s) {
+      const key = 's' + s.id;
+      if (busy.has(key)) return;
+      if (!confirm('"' + s.title + '" 일정을 삭제할까요?\n완료 기록까지 모두 지워집니다. 기록을 남기려면 그만하기를 누르세요')) return;
+      busy.add(key);
+      showMessage('');
+      render();
+
+      // 지워진 줄을 돌려받아서 실제로 지워졌는지 확인 (권한이 없으면 오류 없이 0줄)
+      const { data, error } = await supabaseClient
+        .from('schedules')
+        .delete()
+        .eq('id', s.id)
+        .select('id');
+
+      busy.delete(key);
+      if (error) {
+        showMessage(friendlyError(error), 'error');
+      } else if (!data || data.length === 0) {
+        showMessage('권한이 없습니다', 'error');
+      } else {
+        schedules = schedules.filter((x) => x !== s);
+        for (const k of [...doneMap.keys()]) {
+          if (k.startsWith(s.id + '|')) doneMap.delete(k);
+        }
+        loadHistory(); // 지운 일정의 완료 기록도 함께 지워졌으므로 그래프 다시 불러오기
+      }
+      render();
+    }
+
+    // ───── 최근 12주 완료 기록 그래프 ─────
+    const heatmapEl = document.getElementById('heatmap');
+    const streakEl = document.getElementById('streak');
+    const historyStart = addDays(today, -83);       // 오늘 포함 최근 84일의 첫날 (한국 시간 기준)
+    const gridStart = addDays(weekStart, -7 * 11);  // 그래프 첫 칸: 11주 전 일요일 (가로 12주 = 이번 주까지)
+    let historyCounts = new Map();                  // 'YYYY-MM-DD' → 그날 완료 개수
+
+    async function loadHistory() {
+      const { data, error } = await supabaseClient
+        .from('schedule_done')
+        .select('done_on')
+        .eq('user_id', currentSession.user.id)
+        .gte('done_on', historyStart);
+      if (error) return; // 그래프를 못 불러와도 다른 기능은 그대로
+      historyCounts = new Map();
+      for (const d of data || []) historyCounts.set(d.done_on, (historyCounts.get(d.done_on) || 0) + 1);
+      renderHistory();
+    }
+
+    // 체크하거나 풀었을 때 그날 개수만 바꾸고 다시 그림
+    function changeHistory(ymd, diff) {
+      const n = Math.max(0, (historyCounts.get(ymd) || 0) + diff);
+      if (n) historyCounts.set(ymd, n);
+      else historyCounts.delete(ymd);
+      renderHistory();
+    }
+
+    // 연속 N일: 오늘(오늘 완료가 없으면 어제)부터 거꾸로, 1개 이상 완료한 날이 끊기지 않은 날 수
+    function countStreak() {
+      let day = (historyCounts.get(today) || 0) > 0 ? today : addDays(today, -1);
+      let streak = 0;
+      while (day >= historyStart && (historyCounts.get(day) || 0) > 0) {
+        streak++;
+        day = addDays(day, -1);
+      }
+      return streak;
+    }
+
+    function renderHistory() {
+      heatmapEl.innerHTML = '';
+      // 세로 7칸(일~토) × 가로 12주: 위에서 아래로 채우고 다음 주는 오른쪽 줄로
+      for (let i = 0; i < 7 * 12; i++) {
+        const ymd = addDays(gridStart, i);
+        const cell = document.createElement('div');
+        cell.className = 'heat-cell';
+        if (ymd > today) {
+          cell.classList.add('future');
+        } else {
+          const n = historyCounts.get(ymd) || 0;
+          if (n > 0) cell.classList.add('l' + Math.min(n, 3)); // 1개, 2개, 3개 이상
+          if (ymd === today) cell.classList.add('today');
+          cell.title = ymd + ' · 완료 ' + n + '개';
+        }
+        heatmapEl.appendChild(cell);
+      }
+      streakEl.textContent = countStreak();
+    }
+
+    renderHistory(); // 불러오기 전에는 빈 칸
+
+    // ───── 시작: 로그인 확인 → 불러오기 ─────
+    render(); // 빈 7칸 먼저
+    (async () => {
+      const session = await getCurrentSession();
+      if (!session) {
+        location.replace('login.html');
+        return;
+      }
+      currentSession = session;
+      document.getElementById('content-area').style.visibility = 'visible';
+      loadAll();
+      loadHistory();
+    })();
+
+    // 보는 중에 로그아웃하면 로그인 화면으로
+    supabaseClient.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') location.replace('login.html');
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>출석</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="common.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      background: var(--bg);
+      font-family: system-ui, -apple-system, "Malgun Gothic", sans-serif;
+      padding: 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 560px;
+      background: var(--box);
+      border-radius: 12px;
+      padding: 32px 28px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+    }
+    .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+    h1 { margin: 0; font-size: 22px; }
+    .status { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+    .status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+    .status.on::before { background: #22c55e; }
+    .status.error { color: var(--danger); }
+    .status.error::before { background: var(--danger-bg); }
+    [hidden] { display: none !important; }
+
+    /* ───── 선생님 화면 ───── */
+    .room-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      padding: 20px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--box-soft);
+    }
+    .room-label { font-size: 13px; color: var(--muted); }
+    .room-code {
+      font-size: 32px;
+      font-weight: bold;
+      letter-spacing: 6px;
+      color: var(--accent-text);
+      font-variant-numeric: tabular-nums;
+    }
+    .qr { width: 196px; height: 196px; padding: 8px; background: var(--box); border-radius: 8px; }
+    .qr img, .qr canvas { display: block; }
+    .room-link {
+      max-width: 100%;
+      font-size: 13px;
+      color: var(--accent-text);
+      word-break: break-all;
+      text-align: center;
+    }
+    .new-room-btn {
+      padding: 8px 16px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      background: var(--box);
+      color: var(--text-2);
+      font-size: 14px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .new-room-btn:hover { border-color: var(--accent); color: var(--accent-text); }
+
+    .list-head { display: flex; align-items: baseline; justify-content: space-between; margin: 24px 0 8px; }
+    .list-head h2 { margin: 0; font-size: 17px; }
+    .count { font-size: 15px; color: var(--muted); }
+    .count strong { color: var(--accent-text); font-size: 20px; }
+    .list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+    .list li { display: flex; align-items: center; gap: 12px; padding: 12px 4px; border-bottom: 1px solid var(--line); }
+    .list .no { flex-shrink: 0; width: 28px; font-size: 13px; color: var(--faint); font-variant-numeric: tabular-nums; }
+    .list .name { flex: 1; min-width: 0; font-size: 15px; color: var(--text); word-break: break-word; }
+    .list .time { flex-shrink: 0; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .list li.fresh { animation: fresh 1.5s ease-out; }
+    @keyframes fresh { from { background: var(--accent-soft); } to { background: transparent; } }
+    .empty { padding: 20px 0; margin: 0; text-align: center; color: var(--faint); font-size: 14px; }
+
+    /* ───── 학생 화면 ───── */
+    .room-info { margin: 0 0 16px; font-size: 14px; color: var(--muted); }
+    .room-info strong { color: var(--accent-text); letter-spacing: 2px; }
+    .check-form { display: flex; gap: 8px; }
+    .check-form input {
+      flex: 1;
+      min-width: 0;
+      padding: 12px 14px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      font-size: 16px;
+      font-family: inherit;
+    }
+    .check-form input:focus { outline: none; border-color: var(--accent); }
+    .check-form input.invalid { border-color: var(--danger); }
+    .check-btn {
+      padding: 12px 24px;
+      border: none;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 16px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .check-btn:hover:not(:disabled) { background: var(--accent-hover); }
+    .check-btn:disabled { background: var(--accent-disabled); cursor: default; }
+    .message { margin: 14px 0 0; font-size: 15px; min-height: 22px; }
+    .message.error { color: var(--danger); }
+    .message.info { color: var(--muted); }
+    .message.success { color: var(--success); font-weight: bold; }
+
+    .back { display: block; margin-top: 24px; text-align: center; color: var(--accent-text); text-decoration: none; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="head">
+      <h1 id="title">출석체크</h1>
+      <span class="status" id="status">연결 중...</span>
+    </div>
+
+    <!-- 선생님 화면: 주소에 ?room= 이 없을 때 -->
+    <section id="teacherView" hidden>
+      <div class="room-box">
+        <div class="room-label">방 번호</div>
+        <div class="room-code" id="roomCode">----</div>
+        <div class="qr" id="qr" aria-label="출석 QR코드"></div>
+        <a class="room-link" id="roomLink" href="#" target="_blank" rel="noopener">학생 화면 새 탭으로 열기</a>
+        <button type="button" class="new-room-btn" id="newRoomBtn">새 방 만들기</button>
+      </div>
+
+      <div class="list-head">
+        <h2>출석 명단</h2>
+        <span class="count"><strong id="count">0</strong>명</span>
+      </div>
+      <ul class="list" id="list" aria-live="polite"></ul>
+      <p class="empty" id="emptyMsg">아직 출석한 사람이 없습니다.</p>
+    </section>
+
+    <!-- 학생 화면: 주소에 ?room= 이 있을 때 -->
+    <section id="studentView" hidden>
+      <p class="room-info">방 번호 <strong id="studentRoom"></strong></p>
+      <form class="check-form" id="checkForm">
+        <input type="text" id="nameInput" placeholder="이름을 입력하세요" aria-label="이름"
+               maxlength="20" autocomplete="name">
+        <button type="submit" class="check-btn" id="checkBtn">출석</button>
+      </form>
+      <p class="message" id="message" aria-live="polite"></p>
+    </section>
+
+    <a class="back" href="index.html">← 홈으로</a>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    const statusEl = document.getElementById('status');
+    const pad = (n) => String(n).padStart(2, '0');
+
+    function setStatus(text, type) {
+      statusEl.textContent = text;
+      statusEl.className = 'status' + (type ? ' ' + type : '');
+    }
+
+    // 시간 표시: 14:05:32
+    function formatTime(value) {
+      const d = new Date(value);
+      if (isNaN(d)) return '';
+      return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+    }
+
+    // 영문 대문자·숫자 4자리 방 번호 (헷갈리는 0/O, 1/I 는 뺌)
+    function makeRoomCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      const nums = new Uint32Array(4);
+      crypto.getRandomValues(nums);
+      return Array.from(nums, (n) => chars[n % chars.length]).join('');
+    }
+
+    // 채널에 들어가고, 연결 상태를 위쪽에 보여줌
+    function joinRoom(room, onSubscribed) {
+      setStatus('연결 중...');
+      const channel = supabaseClient.channel('attend-' + room);
+      return {
+        channel,
+        start() {
+          channel.subscribe((status) => {
+            if (status === 'SUBSCRIBED') {
+              setStatus('연결됨', 'on');
+              if (onSubscribed) onSubscribed(true);
+            } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+              setStatus('연결 끊김 · 다시 연결 중...', 'error');
+              if (onSubscribed) onSubscribed(false);
+            } else if (status === 'CLOSED') {
+              setStatus('연결 종료', 'error');
+              if (onSubscribed) onSubscribed(false);
+            }
+          });
+        },
+      };
+    }
+
+    const params = new URLSearchParams(location.search);
+    const roomParam = params.get('room');
+
+    if (roomParam === null) {
+      startTeacher();
+    } else {
+      startStudent(roomParam.trim().toUpperCase());
+    }
+
+    // ═══════════ 선생님 화면 ═══════════
+    function startTeacher() {
+      document.getElementById('teacherView').hidden = false;
+      document.getElementById('title').textContent = '출석체크 (선생님)';
+
+      const roomCodeEl = document.getElementById('roomCode');
+      const qrEl = document.getElementById('qr');
+      const roomLink = document.getElementById('roomLink');
+      const newRoomBtn = document.getElementById('newRoomBtn');
+      const countEl = document.getElementById('count');
+      const listEl = document.getElementById('list');
+      const emptyMsg = document.getElementById('emptyMsg');
+
+      let channel = null;
+      let names = new Set(); // 이미 출석한 이름 (같은 이름이 두 번 와도 한 번만 셈)
+
+      function addCheckin(name, at) {
+        if (names.has(name)) return;
+        names.add(name);
+
+        const li = document.createElement('li');
+        li.className = 'fresh';
+        const no = document.createElement('span');
+        no.className = 'no';
+        no.textContent = names.size;
+        const nameEl = document.createElement('span');
+        nameEl.className = 'name';
+        nameEl.textContent = name; // textContent → 태그가 와도 글자로만 보임
+        const time = document.createElement('span');
+        time.className = 'time';
+        time.textContent = formatTime(at) || formatTime(Date.now());
+        li.append(no, nameEl, time);
+
+        listEl.prepend(li); // 새로 온 사람이 맨 위
+        countEl.textContent = names.size;
+        emptyMsg.hidden = true;
+      }
+
+      function openRoom() {
+        // 이전 방 정리
+        if (channel) supabaseClient.removeChannel(channel);
+        names = new Set();
+        listEl.innerHTML = '';
+        countEl.textContent = '0';
+        emptyMsg.hidden = false;
+
+        const room = makeRoomCode();
+        const url = location.origin + location.pathname + '?room=' + room;
+
+        roomCodeEl.textContent = room;
+        roomLink.href = url;
+        roomLink.textContent = url;
+        qrEl.innerHTML = '';
+        new QRCode(qrEl, { text: url, width: 180, height: 180 });
+
+        const joined = joinRoom(room);
+        channel = joined.channel;
+        channel.on('broadcast', { event: 'checkin' }, ({ payload }) => {
+          if (!payload || typeof payload.name !== 'string') return;
+          const name = payload.name.trim().slice(0, 20);
+          if (!name) return;
+          addCheckin(name, payload.at);
+        });
+        joined.start();
+      }
+
+      newRoomBtn.addEventListener('click', () => {
+        if (names.size > 0 && !confirm('새 방을 만들면 지금 출석 명단이 사라집니다. 계속할까요?')) return;
+        openRoom();
+      });
+
+      window.addEventListener('pagehide', () => {
+        if (channel) supabaseClient.removeChannel(channel);
+      });
+
+      openRoom();
+    }
+
+    // ═══════════ 학생 화면 ═══════════
+    function startStudent(room) {
+      document.getElementById('studentView').hidden = false;
+      document.getElementById('title').textContent = '출석체크';
+
+      const studentRoom = document.getElementById('studentRoom');
+      const checkForm = document.getElementById('checkForm');
+      const nameInput = document.getElementById('nameInput');
+      const checkBtn = document.getElementById('checkBtn');
+      const message = document.getElementById('message');
+
+      function showMessage(text, type) {
+        message.textContent = text;
+        message.className = 'message' + (type ? ' ' + type : '');
+      }
+
+      // 방 번호가 이상하면 연결하지 않음
+      if (!/^[A-Z0-9]{4}$/.test(room)) {
+        studentRoom.textContent = '없음';
+        setStatus('방 번호 오류', 'error');
+        checkBtn.disabled = true;
+        nameInput.disabled = true;
+        showMessage('잘못된 출석 주소입니다. QR코드를 다시 찍어주세요.', 'error');
+        return;
+      }
+      studentRoom.textContent = room;
+
+      let subscribed = false;
+      let sending = false;
+      const joined = joinRoom(room, (ok) => { subscribed = ok; });
+      const channel = joined.channel;
+      joined.start();
+      nameInput.focus();
+
+      nameInput.addEventListener('input', () => {
+        nameInput.classList.remove('invalid');
+        if (message.classList.contains('error')) showMessage('');
+      });
+
+      checkForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (sending) return;
+
+        const name = nameInput.value.trim();
+        if (!name) {
+          nameInput.classList.add('invalid');
+          showMessage('이름을 입력해주세요', 'error');
+          nameInput.focus();
+          return;
+        }
+        if (!subscribed) {
+          showMessage('연결 중입니다. 잠시 후 다시 눌러주세요.', 'info');
+          return;
+        }
+
+        sending = true;
+        checkBtn.disabled = true;
+        showMessage('');
+
+        let result;
+        try {
+          result = await channel.send({
+            type: 'broadcast',
+            event: 'checkin',
+            payload: { name, at: new Date().toISOString() },
+          });
+        } catch (err) {
+          result = 'error';
+        }
+
+        sending = false;
+        checkBtn.disabled = false;
+
+        if (result === 'ok') {
+          showMessage(name + ' 님 출석했습니다', 'success');
+        } else {
+          showMessage('출석을 보내지 못했습니다. 다시 눌러주세요.', 'error');
+        }
+      });
+
+      window.addEventListener('pagehide', () => supabaseClient.removeChannel(channel));
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>회원 명단</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="common.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      background: var(--bg);
+      font-family: system-ui, -apple-system, "Malgun Gothic", sans-serif;
+      padding: 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 800px;
+      background: var(--box);
+      border-radius: 12px;
+      padding: 32px 28px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+    }
+    h1 { margin: 0 0 24px; font-size: 22px; }
+    .count { margin: -12px 0 16px; font-size: 15px; color: var(--text-2); }
+    .count strong { color: var(--accent-text); }
+
+    /* 좁은 화면에서는 표만 가로로 스크롤 */
+    .table-wrap { overflow-x: auto; margin-bottom: 24px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td {
+      padding: 10px 8px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: middle;
+      white-space: nowrap;
+    }
+    th { background: var(--box-soft); color: var(--text-2); font-weight: 600; }
+    td { color: var(--text); }
+    td.email { white-space: normal; word-break: break-all; min-width: 180px; }
+    .empty-value { color: var(--faint); }
+
+    /* 등급 선택 상자 */
+    .grade-select {
+      padding: 6px 8px;
+      border: 1px solid var(--line-strong);
+      border-radius: 6px;
+      background: var(--box);
+      font-size: 14px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .grade-select:focus { outline: none; border-color: var(--accent); }
+    .grade-select:disabled { color: var(--faint); cursor: default; }
+
+    .action-message { margin: 0 0 16px; text-align: center; font-size: 14px; }
+    .action-message.error { color: var(--danger); }
+    .action-message.success { color: var(--success); }
+    .status { text-align: center; color: var(--muted); margin: 0 0 24px; }
+    .status.error { color: var(--danger); }
+    .hidden { display: none; }
+    .back { display: block; text-align: center; color: var(--accent-text); text-decoration: none; font-size: 14px; }
+    /* 관리자 확인이 끝나기 전에는 화면을 숨김 */
+    #content-area { visibility: hidden; }
+  </style>
+</head>
+<body>
+  <div class="card" id="content-area">
+    <h1>회원 명단</h1>
+    <p class="count hidden" id="count"></p>
+    <!-- 등급 저장 결과 안내 (예: 권한이 없습니다) -->
+    <p class="action-message hidden" id="actionMessage"></p>
+
+    <p class="status" id="status">불러오는 중...</p>
+
+    <div class="table-wrap hidden" id="tableWrap">
+      <table>
+        <thead>
+          <tr>
+            <th>이메일</th>
+            <th>닉네임</th>
+            <th>등급</th>
+            <th>가입일</th>
+          </tr>
+        </thead>
+        <tbody id="memberRows"></tbody>
+      </table>
+    </div>
+
+    <a class="back" href="index.html">← 홈으로</a>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    const statusEl = document.getElementById('status');
+    const countEl = document.getElementById('count');
+    const tableWrap = document.getElementById('tableWrap');
+    const rowsEl = document.getElementById('memberRows');
+    const actionMessage = document.getElementById('actionMessage');
+
+    const GRADES = ['일반', '우수']; // 등급 선택 상자에 나오는 값
+
+    // 관리자가 아니면 홈으로 (replace: 뒤로가기로 이 화면에 돌아오지 않도록)
+    function kickOut() {
+      location.replace('index.html');
+    }
+
+    // 날짜 표시: 2026.11.24
+    function formatDate(value) {
+      if (!value) return '';
+      const d = new Date(value);
+      const pad = (n) => String(n).padStart(2, '0');
+      return d.getFullYear() + '.' + pad(d.getMonth() + 1) + '.' + pad(d.getDate());
+    }
+
+    function showStatus(text, isError) {
+      statusEl.textContent = text;
+      statusEl.classList.toggle('error', !!isError);
+      statusEl.classList.remove('hidden');
+    }
+
+    function showActionMessage(text, type) {
+      actionMessage.textContent = text;
+      actionMessage.className = 'action-message' + (type ? ' ' + type : '') + (text ? '' : ' hidden');
+    }
+
+    // 표의 한 칸 만들기 (값이 없으면 회색 "-")
+    function cell(value, className) {
+      const td = document.createElement('td');
+      if (className) td.className = className;
+      if (value) {
+        td.textContent = value;
+      } else {
+        td.textContent = '-';
+        td.classList.add('empty-value');
+      }
+      return td;
+    }
+
+    // 1) 로그인 확인 → 2) 관리자 확인 → 3) 화면 보여주기 → 4) 회원 불러오기
+    (async () => {
+      const { data: sessionData } = await supabaseClient.auth.getSession();
+      const session = sessionData.session;
+      if (!session) return kickOut();               // 로그인 안 함
+
+      const admin = await isAdmin(session);
+      if (!admin) return kickOut();                 // 관리자 아님
+
+      document.getElementById('content-area').style.visibility = 'visible';
+      loadMembers();
+    })();
+
+    // 회원 목록 불러오기 (가입일 최신순)
+    async function loadMembers() {
+      // count: 'exact' → 한 번에 돌려받는 줄 수 제한과 상관없이 전체 회원 수를 정확히 받음
+      const { data, error, count } = await supabaseClient
+        .from('members')
+        .select('id, created_at, user_id, email, grade', { count: 'exact' })
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        showStatus(error.message, true);
+        return;
+      }
+
+      const members = data || [];
+      countEl.innerHTML = '';
+      countEl.append('전체 회원 ');
+      const strong = document.createElement('strong');
+      strong.textContent = (count ?? members.length) + '명';
+      countEl.appendChild(strong);
+      countEl.classList.remove('hidden');
+
+      if (members.length === 0) {
+        showStatus('등록된 회원이 없습니다.');
+        return;
+      }
+
+      // 회원들의 user_id를 모아서 profiles에서 닉네임을 한 번에 조회
+      const userIds = [...new Set(members.map((m) => m.user_id).filter(Boolean))];
+      const nicknames = {}; // user_id → nickname
+      if (userIds.length > 0) {
+        const { data: profiles, error: profileError } = await supabaseClient
+          .from('profiles')
+          .select('user_id, nickname')
+          .in('user_id', userIds);
+
+        // 닉네임 조회가 실패해도 명단은 보여줌 (닉네임 칸은 "-")
+        if (profileError) {
+          showActionMessage('닉네임을 불러오지 못했습니다: ' + profileError.message, 'error');
+        } else if (profiles) {
+          for (const p of profiles) {
+            if (p.nickname) nicknames[p.user_id] = p.nickname;
+          }
+        }
+      }
+
+      rowsEl.innerHTML = '';
+      for (const member of members) {
+        const tr = document.createElement('tr');
+        tr.append(
+          cell(member.email, 'email'),
+          cell(nicknames[member.user_id]),
+          gradeCell(member),
+          cell(formatDate(member.created_at))
+        );
+        rowsEl.appendChild(tr);
+      }
+
+      statusEl.classList.add('hidden');
+      tableWrap.classList.remove('hidden');
+    }
+
+    // 등급 칸: 선택 상자(일반, 우수) → 바꾸면 바로 저장
+    function gradeCell(member) {
+      const td = document.createElement('td');
+      const select = document.createElement('select');
+      select.className = 'grade-select';
+      select.setAttribute('aria-label', (member.email || '회원') + ' 등급');
+
+      const options = [...GRADES];
+      // 지금 등급이 목록에 없는 값이면(비어 있음 등) 그 값도 보여줘서 화면이 실제 값과 어긋나지 않게
+      if (!options.includes(member.grade)) options.unshift(member.grade ?? '');
+      for (const grade of options) {
+        const option = document.createElement('option');
+        option.value = grade;
+        option.textContent = grade || '-';
+        if (!GRADES.includes(grade)) option.disabled = true; // 목록에 없는 값으로는 다시 못 고름
+        select.appendChild(option);
+      }
+      select.value = member.grade ?? '';
+      select.dataset.saved = select.value; // 저장된 값 기억 (실패하면 이 값으로 되돌림)
+
+      select.addEventListener('change', () => changeGrade(member, select));
+      td.appendChild(select);
+      return td;
+    }
+
+    // 등급 저장: 실패하면 선택 상자를 원래 값으로 되돌림
+    async function changeGrade(member, select) {
+      const nextGrade = select.value;
+      const savedGrade = select.dataset.saved;
+      if (nextGrade === savedGrade) return;
+
+      select.disabled = true; // 저장이 끝날 때까지 다시 못 바꾸게
+      showActionMessage('');
+
+      // 바뀐 줄을 돌려받아서 실제로 저장됐는지 확인
+      // (권한이 없으면 오류 없이 0개가 바뀌기 때문)
+      const { data, error } = await supabaseClient
+        .from('members')
+        .update({ grade: nextGrade })
+        .eq('id', member.id)
+        .select('id');
+
+      select.disabled = false;
+
+      if (error) {
+        select.value = savedGrade;
+        if ((error.message || '').includes('members_grade_check')) {
+          showActionMessage('등급은 일반, 우수 중에서 고를 수 있습니다', 'error');
+        } else {
+          showActionMessage(error.message, 'error');
+        }
+        return;
+      }
+      if (!data || data.length === 0) {
+        select.value = savedGrade;
+        showActionMessage('권한이 없습니다', 'error');
+        return;
+      }
+
+      select.dataset.saved = nextGrade;
+      member.grade = nextGrade;
+      showActionMessage((member.email || '회원') + '의 등급을 "' + nextGrade + '"(으)로 바꿨습니다', 'success');
+    }
+
+    // 보는 중에 로그아웃하면 바로 홈으로
+    supabaseClient.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') kickOut();
+    });
+  </script>
+</body>
+</html>

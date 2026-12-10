@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>공지사항</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="common.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg);
+      font-family: system-ui, -apple-system, "Malgun Gothic", sans-serif;
+      padding: 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 480px;
+      background: var(--box);
+      border-radius: 12px;
+      padding: 32px 28px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+    }
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 24px;
+    }
+    h1 { margin: 0; font-size: 22px; }
+    .write-btn {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 14px;
+      text-decoration: none;
+    }
+    .write-btn:hover { background: var(--accent-hover); }
+    .write-btn svg { width: 16px; height: 16px; }
+    .write-btn.hidden { display: none; }
+    .head-actions { display: flex; align-items: center; gap: 8px; }
+    .mine-btn {
+      padding: 8px 12px;
+      border: 1px solid var(--accent);
+      border-radius: 8px;
+      background: var(--box);
+      color: var(--accent-text);
+      font-size: 14px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .mine-btn:hover { background: var(--accent-soft); }
+    .mine-btn.active { background: var(--accent-strong); border-color: var(--accent-strong); color: #fff; }
+    .mine-btn.hidden { display: none; }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .sort { display: flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; }
+    .sort-btn {
+      padding: 6px 12px;
+      border: none;
+      background: var(--box);
+      color: var(--muted);
+      font-size: 13px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .sort-btn + .sort-btn { border-left: 1px solid var(--line-strong); }
+    .sort-btn:hover { color: var(--accent-text); }
+    .sort-btn.active { background: var(--accent-soft); color: var(--accent-text); font-weight: bold; }
+    .sort-btn:disabled { cursor: default; }
+    .tab {
+      padding: 7px 16px;
+      border: 1px solid var(--line-strong);
+      border-radius: 999px;
+      background: var(--box);
+      color: var(--text-2);
+      font-size: 14px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .tab:hover { border-color: var(--accent); color: var(--accent-text); }
+    .tab.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: bold; }
+    .notice-list { list-style: none; margin: 0 0 24px; padding: 0; border-top: 1px solid var(--line); }
+    .notice-list:empty { display: none; }
+    .notice-list li { border-bottom: 1px solid var(--line); }
+    .notice-list a {
+      display: block;
+      padding: 14px 4px;
+      color: var(--text);
+      text-decoration: none;
+    }
+    .notice-list .title-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .notice-list .title {
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .notice-list .thumb {
+      flex-shrink: 0;
+      width: 40px;
+      height: 40px;
+      border-radius: 6px;
+      object-fit: cover;
+      background: var(--bg);
+      border: 1px solid var(--line);
+    }
+    .new-badge {
+      flex-shrink: 0;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: #ef4444;
+      color: #fff;
+      font-size: 10px;
+      font-weight: bold;
+      line-height: 1.4;
+      letter-spacing: 0.5px;
+    }
+    .notice-list .meta {
+      display: block;
+      margin-top: 4px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .notice-list a:hover { background: var(--box-soft); }
+    .notice-list a:hover .title { color: var(--accent-text); }
+    .more-btn {
+      display: block;
+      width: 100%;
+      padding: 12px;
+      margin-bottom: 24px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      background: var(--box);
+      color: var(--text-2);
+      font-size: 15px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .more-btn:hover { border-color: var(--accent); color: var(--accent-text); }
+    .more-btn:disabled { color: var(--faint); border-color: var(--line); cursor: default; }
+    .more-btn.hidden { display: none; }
+    .empty { text-align: center; color: var(--muted); margin-bottom: 24px; }
+    .empty.error { color: var(--danger); }
+    .back { display: block; text-align: center; color: var(--accent-text); text-decoration: none; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="card-head">
+      <h1>공지사항</h1>
+      <div class="head-actions">
+      <button type="button" class="mine-btn hidden" id="mineBtn">내가 쓴 글만 보기</button>
+      <a class="write-btn hidden" id="writeBtn" href="notice-write.html" title="글쓰기">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 20h9"/>
+          <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
+        </svg>
+        글쓰기
+      </a>
+      </div>
+    </div>
+    <div class="toolbar">
+      <div class="tabs" id="tabs">
+        <button type="button" class="tab active" data-category="전체">전체</button>
+        <button type="button" class="tab" data-category="공지">공지</button>
+        <button type="button" class="tab" data-category="행사">행사</button>
+        <button type="button" class="tab" data-category="안내">안내</button>
+      </div>
+      <div class="sort" id="sort">
+        <button type="button" class="sort-btn active" data-order="desc">최신순</button>
+        <button type="button" class="sort-btn" data-order="asc">오래된순</button>
+      </div>
+    </div>
+    <ul class="notice-list" id="noticeList"></ul>
+    <p class="empty" id="status">불러오는 중...</p>
+    <button type="button" class="more-btn hidden" id="moreBtn">다음 페이지</button>
+    <a class="back" href="index.html">← 홈으로</a>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    const writeBtn = document.getElementById('writeBtn');
+    const noticeList = document.getElementById('noticeList');
+    const statusEl = document.getElementById('status');
+
+    const mineBtn = document.getElementById('mineBtn');
+    let currentAuthorName = null; // 로그인한 사람의 작성자 이름 (로그아웃 상태면 null)
+    let myOnly = false;       // "내가 쓴 글만 보기" 켜짐 여부
+
+    // 로그인한 사람에게만 글쓰기 / 내가 쓴 글만 보기 버튼 표시
+    function applySession(session) {
+      // 글쓰기 때 저장하는 이름과 같은 규칙: 가입 시 이름, 없으면 이메일
+      currentAuthorName = session
+        ? ((session.user.user_metadata && session.user.user_metadata.name) || session.user.email)
+        : null;
+      writeBtn.classList.toggle('hidden', !session);
+      mineBtn.classList.toggle('hidden', !session);
+
+      // 로그아웃되면 "내 글만" 필터를 끄고 전체 목록으로
+      if (!session && myOnly) {
+        setMyOnly(false);
+        loadNotices(true);
+      }
+    }
+    supabaseClient.auth.getSession().then(({ data }) => applySession(data.session));
+    supabaseClient.auth.onAuthStateChange((_event, session) => applySession(session));
+
+    // 버튼 모양/글자 바꾸기
+    function setMyOnly(value) {
+      myOnly = value;
+      mineBtn.classList.toggle('active', myOnly);
+      mineBtn.textContent = myOnly ? '전체 보기' : '내가 쓴 글만 보기';
+    }
+
+    // 누를 때마다 "내 글만" ↔ "전체" 전환
+    mineBtn.addEventListener('click', () => {
+      if (!currentAuthorName) return;
+      setMyOnly(!myOnly);
+      loadNotices(true);
+    });
+
+    // 날짜 표시: 2026.11.24
+    function formatDate(value) {
+      if (!value) return '';
+      const d = new Date(value);
+      const pad = (n) => String(n).padStart(2, '0');
+      return d.getFullYear() + '.' + pad(d.getMonth() + 1) + '.' + pad(d.getDate());
+    }
+
+    const PAGE_SIZE = 5;
+    const moreBtn = document.getElementById('moreBtn');
+    const sortButtons = document.querySelectorAll('.sort-btn');
+
+    let currentCategory = '전체';
+    let currentOrder = 'desc'; // 'desc' = 최신순, 'asc' = 오래된순
+    let loadedCount = 0;       // 지금까지 화면에 붙인 글 수
+    let requestId = 0;         // 탭/정렬을 빠르게 바꿀 때 이전 응답 무시용
+
+    // 탭 클릭: 선택 표시 바꾸고 첫 페이지부터 다시 불러오기
+    document.getElementById('tabs').addEventListener('click', (e) => {
+      const tab = e.target.closest('.tab');
+      if (!tab || tab.dataset.category === currentCategory) return;
+      currentCategory = tab.dataset.category;
+      document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t === tab));
+      loadNotices(true);
+    });
+
+    // 정렬 버튼 클릭: 선택 표시 바꾸고 첫 페이지부터 다시 불러오기
+    document.getElementById('sort').addEventListener('click', (e) => {
+      const btn = e.target.closest('.sort-btn');
+      if (!btn || btn.dataset.order === currentOrder) return;
+      currentOrder = btn.dataset.order;
+      sortButtons.forEach((b) => b.classList.toggle('active', b === btn));
+      loadNotices(true);
+    });
+
+    // 다음 페이지: 다음 5개를 기존 목록 아래에 이어 붙이기
+    moreBtn.addEventListener('click', () => loadNotices(false));
+
+    // 글 목록 불러오기
+    // reset = true  → 목록 비우고 처음 5개
+    // reset = false → 이어서 다음 5개
+    async function loadNotices(reset) {
+      const myRequest = ++requestId;
+
+      if (reset) {
+        loadedCount = 0;
+        noticeList.innerHTML = '';
+        moreBtn.classList.add('hidden');
+        statusEl.textContent = '불러오는 중...';
+        statusEl.classList.remove('error');
+        statusEl.style.display = '';
+      } else {
+        moreBtn.disabled = true;
+        moreBtn.textContent = '불러오는 중...';
+      }
+
+      // 5개보다 1개 더 요청해서, 다음 페이지가 있는지 확인
+      let query = supabaseClient
+        .from('notices')
+        .select('id, title, category, author_name, created_at, image_url')
+        .order('created_at', { ascending: currentOrder === 'asc' })
+        .range(loadedCount, loadedCount + PAGE_SIZE);
+
+      if (currentCategory !== '전체') {
+        query = query.eq('category', currentCategory);
+      }
+      if (myOnly && currentAuthorName) {
+        query = query.eq('author_name', currentAuthorName);
+      }
+
+      const { data, error } = await query;
+
+      if (myRequest !== requestId) return; // 그 사이 탭/정렬이 바뀜
+
+      moreBtn.disabled = false;
+      moreBtn.textContent = '다음 페이지';
+
+      if (error) {
+        statusEl.textContent = error.message;
+        statusEl.classList.add('error');
+        statusEl.style.display = '';
+        return;
+      }
+
+      const hasMore = data.length > PAGE_SIZE;
+      const pageItems = data.slice(0, PAGE_SIZE);
+
+      if (loadedCount === 0 && pageItems.length === 0) {
+        if (myOnly) {
+          statusEl.textContent = currentCategory === '전체'
+            ? '내가 쓴 글이 없습니다.'
+            : '"' + currentCategory + '" 분류에 내가 쓴 글이 없습니다.';
+        } else {
+          statusEl.textContent = currentCategory === '전체'
+            ? '등록된 글이 없습니다.'
+            : '"' + currentCategory + '" 분류에 등록된 글이 없습니다.';
+        }
+        statusEl.style.display = '';
+        return;
+      }
+
+      statusEl.style.display = 'none';
+      appendNotices(pageItems);
+      loadedCount += pageItems.length;
+      moreBtn.classList.toggle('hidden', !hasMore);
+    }
+
+    // 등록된 지 10분이 안 지났으면 true
+    const NEW_LIMIT_MS = 10 * 60 * 1000;
+    function isNew(createdAt) {
+      if (!createdAt) return false;
+      const diff = Date.now() - new Date(createdAt).getTime();
+      // 내 컴퓨터 시계가 서버보다 조금 느려 diff가 음수여도 방금 쓴 글이므로 NEW
+      return diff < NEW_LIMIT_MS;
+    }
+
+    // 목록 아래에 글 추가
+    function appendNotices(list) {
+      for (const notice of list) {
+        const li = document.createElement('li');
+        const a = document.createElement('a');
+        a.href = 'notice-detail.html?id=' + encodeURIComponent(notice.id);
+        // 제목 줄: 제목 + (10분 이내 글이면) NEW 배지
+        const titleRow = document.createElement('span');
+        titleRow.className = 'title-row';
+
+        // 사진이 있는 글만 제목 옆에 작은 썸네일
+        if (notice.image_url) {
+          const thumb = document.createElement('img');
+          thumb.className = 'thumb';
+          thumb.src = notice.image_url;
+          thumb.alt = '';
+          thumb.loading = 'lazy';
+          thumb.onerror = () => thumb.remove(); // 이미지가 깨지면 숨김
+          titleRow.appendChild(thumb);
+        }
+
+        const title = document.createElement('span');
+        title.className = 'title';
+        title.textContent = notice.title;
+        titleRow.appendChild(title);
+
+        if (isNew(notice.created_at)) {
+          const badge = document.createElement('span');
+          badge.className = 'new-badge';
+          badge.textContent = 'NEW';
+          titleRow.appendChild(badge);
+        }
+
+        const meta = document.createElement('span');
+        meta.className = 'meta';
+        meta.textContent = (notice.author_name || '알 수 없음') + ' · ' + formatDate(notice.created_at);
+
+        a.append(titleRow, meta);
+        li.appendChild(a);
+        noticeList.appendChild(li);
+      }
+    }
+
+    loadNotices(true);
+  </script>
+</body>
+</html>

@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blog 글쓰기 | 홍길동 포트폴리오</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header class="header" id="header">
+  <div class="wrap bar">
+    <h1><a class="logo" href="index.html">HONG GILDONG</a></h1>
+    <nav class="menu">
+      <h2 class="blind">주 메뉴 영역</h2>
+      <ul>
+        <li><a href="index.html#about">About</a></li>
+        <li><a href="index.html#skills">Skills</a></li>
+        <li><a href="index.html#portfolio">Portfolio</a></li>
+        <li><a href="blog.html">Blog</a></li>
+        <li><a href="index.html#board">Board</a></li>
+        <li><a href="index.html#contact">Contact</a></li>
+      </ul>
+    </nav>
+    <a class="header-btn" href="index.html#contact">작업 문의하기 →</a>
+    <button class="menu-btn" type="button" aria-label="메뉴 열기" onclick="toggleMenu()">
+      <span></span>
+      <span></span>
+      <span></span>
+    </button>
+  </div>
+</header>
+
+<main>
+<section class="blog-page">
+  <div class="wrap">
+    <span class="no">05</span>
+    <h2 class="title">Blog 글쓰기</h2>
+    <p class="muted">새 글의 제목과 내용을 입력해주세요.</p>
+    <!-- 로그인 확인이 끝나면 보임 -->
+    <form class="blog-form" id="blogForm" hidden>
+      <label for="title">제목</label>
+      <input type="text" id="title" required>
+      <label for="content">내용</label>
+      <textarea id="content" required></textarea>
+      <label for="image">사진 첨부 <span class="optional">(선택, jpg·png)</span></label>
+      <input type="file" id="image" accept=".jpg,.jpeg,.png,image/jpeg,image/png">
+      <div class="form-actions">
+        <button type="submit" class="btn-submit" id="submitBtn">등록</button>
+        <a class="btn-line" href="blog.html">목록으로</a>
+      </div>
+      <p class="form-message" id="message"></p>
+    </form>
+  </div>
+</section>
+</main>
+
+<footer class="footer">
+  <div class="wrap foot-grid">
+    <div>
+      <p style="margin:0;font-weight:800">HONG GILDONG</p>
+      <small>© 2026 Hong Gildong. All rights reserved.</small>
+    </div>
+    <div class="foot-menu">
+      <a href="index.html#about">About</a>
+      <a href="index.html#skills">Skills</a>
+      <a href="index.html#portfolio">Portfolio</a>
+      <a href="blog.html">Blog</a>
+      <a href="index.html#board">Board</a>
+      <a href="index.html#contact">Contact</a>
+    </div>
+    <a class="round" href="#">↑</a>
+  </div>
+</footer>
+
+
+<script src="https://cdn.jsdelivr.net/npm/swiper@11.1.14/swiper-bundle.min.js"></script>
+<script src="js/script.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+// Supabase 연결 (공개용 키만 사용)
+var supabaseClient = supabase.createClient('https://bzupxkmthuqjvcvbcfrq.supabase.co', 'sb_publishable_P5MQw_kaPBX3A3xDFZHdDg_AGnYlmh-');
+
+var form = document.getElementById('blogForm');
+var submitBtn = document.getElementById('submitBtn');
+var message = document.getElementById('message');
+var LOGIN_PAGE = '../login.html';
+
+var currentUser = null;
+
+// 로그인 확인: 안 되어 있으면 바로 로그인 페이지로 이동
+(async function () {
+  var res = await supabaseClient.auth.getSession();
+  if (!res.data.session) {
+    location.replace(LOGIN_PAGE);
+    return;
+  }
+  currentUser = res.data.session.user;
+  form.hidden = false;
+})();
+
+function showMessage(text, isError) {
+  message.textContent = text;
+  message.className = 'form-message' + (isError ? ' error' : '');
+}
+
+form.addEventListener('submit', async function (e) {
+  e.preventDefault();
+  if (!currentUser) return;
+
+  var title = document.getElementById('title').value.trim();
+  var content = document.getElementById('content').value.trim();
+  var imageFile = document.getElementById('image').files[0] || null;
+
+  // jpg, png만 허용
+  if (imageFile && ['image/jpeg', 'image/png'].indexOf(imageFile.type) === -1) {
+    showMessage('jpg 또는 png 사진만 첨부할 수 있습니다.', true);
+    return;
+  }
+
+  submitBtn.disabled = true;
+  showMessage('', false);
+
+  // 1) 사진이 있으면 Storage(notice-images)에 먼저 업로드
+  var imageUrl = null;
+  if (imageFile) {
+    showMessage('사진 업로드 중...', false);
+
+    var ext = imageFile.type === 'image/png' ? 'png' : 'jpg';
+    var path = currentUser.id + '/blog-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.' + ext;
+
+    var upload = await supabaseClient.storage
+      .from('notice-images')
+      .upload(path, imageFile, { contentType: imageFile.type });
+
+    if (upload.error) {
+      submitBtn.disabled = false;
+      showMessage(upload.error.message, true);
+      return;
+    }
+
+    imageUrl = supabaseClient.storage.from('notice-images').getPublicUrl(path).data.publicUrl;
+    showMessage('', false);
+  }
+
+  // 2) 글 저장 (사진이 없으면 image_url은 null)
+  var result = await supabaseClient.from('blog').insert({
+    title: title,
+    content: content,
+    image_url: imageUrl
+  });
+
+  if (result.error) {
+    submitBtn.disabled = false;
+    showMessage(result.error.message, true);
+    return;
+  }
+
+  // 등록 성공 → 블로그 목록으로 (replace: 뒤로가기 시 작성 화면으로 돌아오지 않도록)
+  location.replace('blog.html');
+});
+</script>
+</body>
+</html>

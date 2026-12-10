@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Q&amp;A</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="common.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg);
+      font-family: system-ui, -apple-system, "Malgun Gothic", sans-serif;
+      padding: 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 640px;
+      background: var(--box);
+      border-radius: 12px;
+      padding: 32px 28px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+    }
+    h1 { margin: 0 0 8px; font-size: 22px; word-break: break-word; }
+    .meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      color: var(--muted);
+      padding-bottom: 16px;
+      margin-bottom: 20px;
+      border-bottom: 1px solid var(--line);
+    }
+    /* 답변 상태 배지 */
+    .status-badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: bold;
+      line-height: 1.4;
+      background: var(--warn-soft);
+      color: var(--warn);
+    }
+    .status-badge.done { background: var(--success-soft); color: var(--success-strong); }
+    .content {
+      white-space: pre-wrap;
+      word-break: break-word;
+      line-height: 1.7;
+      color: var(--text);
+      margin-bottom: 32px;
+      min-height: 80px;
+    }
+    .status { text-align: center; color: var(--muted); margin: 24px 0; }
+    .status.error { color: var(--danger); }
+    .back {
+      display: inline-block;
+      padding: 10px 16px;
+      border: 1px solid var(--accent);
+      border-radius: 8px;
+      color: var(--accent-text);
+      text-decoration: none;
+      font-size: 14px;
+    }
+    .back:hover { background: var(--accent-soft); }
+    .post-nav {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 20px;
+      padding-top: 20px;
+      border-top: 1px solid var(--line);
+    }
+    .post-nav a {
+      flex: 1;
+      padding: 12px 14px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      color: var(--text-2);
+      text-decoration: none;
+      font-size: 14px;
+      min-width: 0;
+    }
+    .post-nav a.next { text-align: right; }
+    .post-nav a:hover { border-color: var(--accent); color: var(--accent-text); }
+    .post-nav .label { display: block; font-size: 12px; color: var(--faint); margin-bottom: 4px; }
+    .post-nav .nav-title { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .post-nav a.disabled {
+      opacity: 0.4;
+      pointer-events: none;
+      cursor: default;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <p class="status" id="status">불러오는 중...</p>
+
+    <article id="qna" class="hidden">
+      <h1 id="title"></h1>
+      <div class="meta">
+        <span class="status-badge" id="statusBadge"></span>
+        <span id="date"></span>
+      </div>
+      <div class="content" id="content"></div>
+
+      <nav class="post-nav">
+        <a class="prev disabled" id="prevLink" aria-disabled="true">
+          <span class="label">← 이전 글</span>
+          <span class="nav-title" id="prevTitle">이전 글이 없습니다</span>
+        </a>
+        <a class="next disabled" id="nextLink" aria-disabled="true">
+          <span class="label">다음 글 →</span>
+          <span class="nav-title" id="nextTitle">다음 글이 없습니다</span>
+        </a>
+      </nav>
+    </article>
+
+    <a class="back" href="qna.html">← 목록으로</a>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    const statusEl = document.getElementById('status');
+
+    function showStatus(text, isError) {
+      statusEl.textContent = text;
+      statusEl.classList.toggle('error', !!isError);
+    }
+
+    // 날짜 표시: 2026.11.24 14:05
+    function formatDate(value) {
+      if (!value) return '';
+      const d = new Date(value);
+      const pad = (n) => String(n).padStart(2, '0');
+      return d.getFullYear() + '.' + pad(d.getMonth() + 1) + '.' + pad(d.getDate()) +
+             ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    }
+
+    (async () => {
+      const id = new URLSearchParams(location.search).get('id');
+      if (!id) {
+        showStatus('잘못된 주소입니다.', true);
+        return;
+      }
+
+      const { data, error } = await supabaseClient
+        .from('qna')
+        .select('id, title, content, status, created_at')
+        .eq('id', id)
+        .maybeSingle();
+
+      if (error) {
+        showStatus(error.message, true);
+        return;
+      }
+      if (!data) {
+        showStatus('글을 찾을 수 없습니다.', true);
+        return;
+      }
+
+      const status = data.status || '답변대기';
+      const badge = document.getElementById('statusBadge');
+      badge.textContent = status;
+      badge.classList.toggle('done', status === '답변완료');
+
+      document.getElementById('title').textContent = data.title;
+      document.getElementById('date').textContent = formatDate(data.created_at);
+      document.getElementById('content').textContent = data.content;
+      document.title = data.title + ' - Q&A';
+
+      statusEl.classList.add('hidden');
+      document.getElementById('qna').classList.remove('hidden');
+
+      loadNeighbors(data.id);
+    })();
+
+    // 이전 글(id가 바로 작은 글) / 다음 글(id가 바로 큰 글) 찾기
+    // 중간 글이 삭제돼 번호가 비어 있어도 가장 가까운 글로 연결됨
+    async function loadNeighbors(id) {
+      const [prev, next] = await Promise.all([
+        supabaseClient.from('qna').select('id, title')
+          .lt('id', id).order('id', { ascending: false }).limit(1).maybeSingle(),
+        supabaseClient.from('qna').select('id, title')
+          .gt('id', id).order('id', { ascending: true }).limit(1).maybeSingle()
+      ]);
+
+      setNavLink('prevLink', 'prevTitle', prev.data);
+      setNavLink('nextLink', 'nextTitle', next.data);
+    }
+
+    function setNavLink(linkId, titleId, post) {
+      if (!post) return; // 없으면 흐린(눌러도 안 되는) 상태 유지
+      const link = document.getElementById(linkId);
+      link.href = 'qna-detail.html?id=' + encodeURIComponent(post.id);
+      link.classList.remove('disabled');
+      link.removeAttribute('aria-disabled');
+      document.getElementById(titleId).textContent = post.title;
+    }
+  </script>
+</body>
+</html>

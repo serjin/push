@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>이미지 읽기</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="common.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      background: var(--bg);
+      font-family: system-ui, -apple-system, "Malgun Gothic", sans-serif;
+      padding: 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 480px;
+      background: var(--box);
+      border-radius: 12px;
+      padding: 32px 28px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+    }
+    h1 { margin: 0 0 8px; font-size: 22px; text-align: center; }
+    .desc { margin: 0 0 24px; text-align: center; font-size: 14px; color: var(--muted); }
+    [hidden] { display: none !important; }
+
+    /* 사진 고르기 버튼 + 진행 상황 */
+    .ocr-row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+    .ocr-btn {
+      flex-shrink: 0;
+      padding: 10px 16px;
+      border: none;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 15px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .ocr-btn:hover:not(:disabled) { background: var(--accent-hover); }
+    .ocr-btn:disabled { background: var(--accent-disabled); cursor: default; }
+    .ocr-status { font-size: 13px; color: var(--muted); }
+    .ocr-status.error { color: var(--danger); }
+    .ocr-status.success { color: var(--success); }
+
+    /* 고른 사진 미리보기 (사진을 골랐을 때만 보임) */
+    .ocr-preview {
+      display: block;
+      max-width: 100%;
+      max-height: 200px;
+      margin: 0 auto 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      object-fit: contain;
+    }
+
+    label { display: block; font-size: 14px; margin-bottom: 6px; color: var(--text-2); }
+    textarea {
+      width: 100%;
+      min-height: 220px;
+      padding: 10px 12px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      font-size: 15px;
+      font-family: inherit;
+      line-height: 1.5;
+      resize: vertical;
+    }
+    textarea:focus { outline: none; border-color: var(--accent); }
+
+    .back { display: block; margin-top: 16px; text-align: center; color: var(--accent-text); text-decoration: none; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>이미지 읽기</h1>
+    <p class="desc">사진을 고르면 사진 속 글자를 읽어서 아래 칸에 넣어 줍니다.</p>
+
+    <div class="ocr-row">
+      <button type="button" class="ocr-btn" id="ocrBtn">사진에서 글자 가져오기</button>
+      <span class="ocr-status" id="ocrStatus" aria-live="polite"></span>
+    </div>
+    <input type="file" id="ocrFile" accept="image/*" hidden>
+    <img class="ocr-preview" id="ocrPreview" alt="고른 사진 미리보기" hidden>
+
+    <label for="content">읽은 글자</label>
+    <textarea id="content" placeholder="여기에 읽은 글자가 들어갑니다. 직접 고칠 수도 있어요."></textarea>
+
+    <a class="back" href="index.html">← 홈으로</a>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    const contentInput = document.getElementById('content');
+    const ocrBtn = document.getElementById('ocrBtn');
+    const ocrFile = document.getElementById('ocrFile');
+    const ocrStatus = document.getElementById('ocrStatus');
+    const ocrPreview = document.getElementById('ocrPreview');
+
+    let workerPromise = null; // 읽는 도구는 한 번만 만들어서 계속 씀
+    let reading = false;
+    let step = 0;             // 지금 몇 번째로 읽는 중인지 (1 또는 2)
+    let previewUrl = null;
+
+    function setOcrStatus(text, type) {
+      ocrStatus.textContent = text;
+      ocrStatus.className = 'ocr-status' + (type ? ' ' + type : '');
+    }
+
+    // 읽는 도구 만들기 (처음 한 번만: 한글·영어 글자 데이터를 내려받아서 조금 걸림)
+    function getWorker() {
+      if (!workerPromise) {
+        workerPromise = Tesseract.createWorker('kor+eng', 1, {
+          logger: (m) => {
+            if (step > 0 && m.status === 'recognizing text') {
+              setOcrStatus('읽는 중... (' + step + '/2) ' + Math.round(m.progress * 100) + '%');
+            }
+          },
+        }).catch((err) => {
+          workerPromise = null; // 실패하면 다음에 다시 만들어 봄
+          throw err;
+        });
+      }
+      return workerPromise;
+    }
+
+    // 파일 → 이미지
+    function loadImage(url) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = reject;
+        img.src = url;
+      });
+    }
+
+    // 글자가 잘 읽히도록 선명하게 바꾼 canvas 만들기
+    // 1) 긴 쪽이 2000px보다 작으면 최대 3배까지 키움 (아주 큰 사진은 4000px로 줄임)
+    // 2) 흑백으로 바꿈  3) 배경이 어두운 사진은 밝기를 뒤집음
+    // 4) 주변 평균 밝기보다 어두운 점만 검게, 나머지는 흰색
+    function makeSharpCanvas(img) {
+      const w0 = img.naturalWidth;
+      const h0 = img.naturalHeight;
+      const long = Math.max(w0, h0);
+      let scale = 1;
+      if (long < 2000) scale = Math.min(3, 2000 / long);
+      else if (long > 4000) scale = 4000 / long; // 휴대폰 원본 사진처럼 너무 크면 느리고 메모리를 많이 씀
+      const w = Math.round(w0 * scale);
+      const h = Math.round(h0 * scale);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.fillStyle = '#fff'; // 투명한 PNG는 흰 바탕으로
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+
+      const imageData = ctx.getImageData(0, 0, w, h);
+      const px = imageData.data;
+
+      // 흑백으로 바꾸기 + 전체 평균 밝기 구하기
+      const total = w * h;
+      const gray = new Uint8ClampedArray(total);
+      let sum = 0;
+      for (let i = 0, j = 0; i < px.length; i += 4, j++) {
+        const g = Math.round(px[i] * 0.299 + px[i + 1] * 0.587 + px[i + 2] * 0.114);
+        gray[j] = g;
+        sum += g;
+      }
+
+      // 배경이 어두운 사진(평균 밝기가 낮음)은 밝기를 뒤집어서 "흰 바탕에 어두운 글자"로 만듦
+      if (sum / total < 128) {
+        for (let j = 0; j < total; j++) gray[j] = 255 - gray[j];
+      }
+
+      // 주변 평균 밝기를 빨리 구하려고 누적합 표(integral image)를 만듦
+      // integral[(y+1)*(w+1) + (x+1)] = (0,0)부터 (x,y)까지 밝기의 합
+      const iw = w + 1;
+      const integral = new Float64Array(iw * (h + 1));
+      for (let y = 0; y < h; y++) {
+        let rowSum = 0;
+        for (let x = 0; x < w; x++) {
+          rowSum += gray[y * w + x];
+          integral[(y + 1) * iw + (x + 1)] = integral[y * iw + (x + 1)] + rowSum;
+        }
+      }
+
+      // 주변 범위: 사진 짧은 쪽의 약 1/16 (글자 몇 개가 들어갈 정도)
+      const half = Math.max(7, Math.round(Math.min(w, h) / 32));
+      // 주변 평균보다 15% 이상 어두운 점만 검게 (딱 평균 기준으로 하면 바탕의 작은 얼룩까지 검게 됨)
+      const darker = 0.85;
+
+      for (let y = 0; y < h; y++) {
+        const y1 = Math.max(0, y - half);
+        const y2 = Math.min(h - 1, y + half);
+        for (let x = 0; x < w; x++) {
+          const x1 = Math.max(0, x - half);
+          const x2 = Math.min(w - 1, x + half);
+          const area = (x2 - x1 + 1) * (y2 - y1 + 1);
+          const s = integral[(y2 + 1) * iw + (x2 + 1)] - integral[y1 * iw + (x2 + 1)]
+                  - integral[(y2 + 1) * iw + x1] + integral[y1 * iw + x1];
+          const j = y * w + x;
+          const v = gray[j] * area < s * darker ? 0 : 255;
+          const i = j * 4;
+          px[i] = px[i + 1] = px[i + 2] = v;
+          px[i + 3] = 255;
+        }
+      }
+      ctx.putImageData(imageData, 0, 0);
+      return canvas;
+    }
+
+    // ───── 그림을 글자로 잘못 읽은 것 걸러내기 ─────
+    const hasHangul = (s) => /[가-힣]/.test(s);
+    const isOneChar = (s) => Array.from(s.trim()).length === 1;
+
+    // 진짜 단어: 확신도 85 이상이고, 한글이 있거나 영문·숫자가 3자 이상 이어진 단어
+    function isRealWord(word) {
+      const t = (word.text || '').trim();
+      return word.confidence >= 85 && (hasHangul(t) || /[A-Za-z0-9]{3,}/.test(t));
+    }
+
+    // data.lines에서 진짜 단어가 있는 줄만 남기고,
+    // 그 줄 안에서도 확신도 60 미만 단어와 줄 앞뒤에 혼자 붙은 한 글자는 뺌
+    function cleanLines(lines) {
+      const result = [];
+      for (const line of lines || []) {
+        const words = (line.words || []).filter((w) => (w.text || '').trim());
+        if (!words.some(isRealWord)) continue;
+
+        const kept = words.filter((w) => w.confidence >= 60);
+        while (kept.length && isOneChar(kept[0].text)) kept.shift();
+        while (kept.length && isOneChar(kept[kept.length - 1].text)) kept.pop();
+        if (kept.length === 0) continue;
+
+        result.push({
+          text: kept.map((w) => w.text.trim()).join(' '),
+          confidence: typeof line.confidence === 'number' ? line.confidence : 0,
+          bbox: unionBox(kept.map((w) => w.bbox)) || line.bbox, // 남긴 단어들이 차지한 자리
+        });
+      }
+      return result;
+    }
+
+    // 여러 bbox({ x0, y0, x1, y1 })를 모두 감싸는 상자
+    function unionBox(boxes) {
+      const ok = boxes.filter(Boolean);
+      if (ok.length === 0) return null;
+      return {
+        x0: Math.min(...ok.map((b) => b.x0)),
+        y0: Math.min(...ok.map((b) => b.y0)),
+        x1: Math.max(...ok.map((b) => b.x1)),
+        y1: Math.max(...ok.map((b) => b.y1)),
+      };
+    }
+
+    // 두 줄이 같은 자리에 있는지: 겹친 넓이가 작은 쪽 줄 넓이의 절반 이상이면 같은 자리로 봄
+    function sameSpot(a, b) {
+      if (!a || !b) return false;
+      const w = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+      const h = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+      if (w <= 0 || h <= 0) return false;
+      const area = (r) => Math.max(1, (r.x1 - r.x0) * (r.y1 - r.y0));
+      return (w * h) / Math.min(area(a), area(b)) >= 0.5;
+    }
+
+    // 두 번 읽은 결과 합치기 (두 번 모두 같은 canvas를 읽어서 자리(bbox)를 그대로 비교할 수 있음)
+    // 1) 같은 자리에 겹치는 줄은 확신도가 높은 쪽 하나만 남김
+    // 2) 남은 줄을 위에서 아래 순서로 (같은 높이면 왼쪽부터)
+    function mergeResults(paragraphLines, sparseLines) {
+      const all = paragraphLines.concat(sparseLines)
+        .sort((a, b) => b.confidence - a.confidence); // 확신도 높은 줄부터 자리를 차지
+      const kept = [];
+      for (const line of all) {
+        if (kept.some((k) => sameSpot(k.bbox, line.bbox))) continue;
+        kept.push(line);
+      }
+      const top = (l) => (l.bbox ? l.bbox.y0 : 0);
+      const left = (l) => (l.bbox ? l.bbox.x0 : 0);
+      kept.sort((a, b) => (top(a) - top(b)) || (left(a) - left(b)));
+      return kept.map((l) => l.text).join('\n').trim();
+    }
+
+    ocrBtn.addEventListener('click', () => {
+      if (!reading) ocrFile.click();
+    });
+
+    ocrFile.addEventListener('change', async () => {
+      const file = ocrFile.files && ocrFile.files[0];
+      ocrFile.value = ''; // 같은 사진을 다시 골라도 change가 일어나도록
+      if (!file || reading) return;
+      if (!file.type.startsWith('image/')) {
+        setOcrStatus('이미지 파일을 골라주세요', 'error');
+        return;
+      }
+
+      // 미리보기: 사진을 골랐을 때만 보임
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      previewUrl = URL.createObjectURL(file);
+      ocrPreview.src = previewUrl;
+      ocrPreview.hidden = false;
+
+      reading = true;
+      ocrBtn.disabled = true;
+      setOcrStatus('읽을 준비 중...');
+
+      try {
+        const img = await loadImage(previewUrl);
+        const canvas = makeSharpCanvas(img);
+        const worker = await getWorker();
+
+        // 1번: 문단 단위로 읽기
+        step = 1;
+        setOcrStatus('읽는 중... (1/2)');
+        await worker.setParameters({ tessedit_pageseg_mode: '3' });
+        const first = await worker.recognize(canvas);
+
+        // 2번: 그림 사이에 흩어진 글자 찾기
+        step = 2;
+        setOcrStatus('읽는 중... (2/2)');
+        await worker.setParameters({ tessedit_pageseg_mode: '11' });
+        const second = await worker.recognize(canvas);
+
+        const text = mergeResults(cleanLines(first.data.lines), cleanLines(second.data.lines));
+        if (!text) throw new Error('empty');
+
+        // 칸에 이미 글이 있으면 줄을 바꿔서 뒤에 붙임
+        const current = contentInput.value.replace(/\s+$/, '');
+        contentInput.value = current ? current + '\n' + text : text;
+        setOcrStatus('가져왔습니다', 'success');
+      } catch (err) {
+        // 사진 자체를 못 열었으면 깨진 미리보기는 숨김
+        if (!ocrPreview.naturalWidth) ocrPreview.hidden = true;
+        setOcrStatus('글자를 읽지 못했습니다', 'error');
+      } finally {
+        step = 0;
+        reading = false;
+        ocrBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

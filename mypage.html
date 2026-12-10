@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>마이페이지</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="common.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg);
+      font-family: system-ui, -apple-system, "Malgun Gothic", sans-serif;
+      padding: 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 480px;
+      background: var(--box);
+      border-radius: 12px;
+      padding: 32px 28px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+    }
+    h1 { margin: 0 0 24px; font-size: 22px; text-align: center; }
+
+    /* 내 정보 목록: 왼쪽 항목 이름, 오른쪽 값 */
+    .info { margin: 0; border-top: 1px solid var(--line); }
+    .info-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 14px 4px;
+      border-bottom: 1px solid var(--line);
+    }
+    .info-row dt {
+      flex-shrink: 0;
+      width: 72px;
+      padding-top: 2px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .info-row dd { flex: 1; min-width: 0; margin: 0; font-size: 15px; color: var(--text); word-break: break-all; }
+    .empty-value { color: var(--faint); }
+
+    /* 닉네임 줄: 값 + "설정" 버튼 */
+    .nickname-view { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .small-btn {
+      flex-shrink: 0;
+      padding: 6px 12px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      background: var(--box);
+      color: var(--text-2);
+      font-size: 14px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .small-btn:hover { border-color: var(--accent); color: var(--accent-text); }
+
+    /* "설정"을 누르면 나오는 입력칸 */
+    .nickname-form input {
+      width: 100%;
+      padding: 10px 12px;
+      margin-bottom: 6px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      font-size: 15px;
+      font-family: inherit;
+    }
+    .nickname-form input:focus { outline: none; border-color: var(--accent); }
+    .nickname-form input.invalid { border-color: var(--danger); }
+    .hint { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
+    .form-buttons { display: flex; gap: 8px; }
+    .form-buttons button { flex: 1; padding: 10px; border-radius: 8px; font-size: 15px; font-family: inherit; cursor: pointer; }
+    .save-btn { border: none; background: var(--accent); color: #fff; }
+    .save-btn:disabled { background: var(--accent-disabled); cursor: default; }
+    .cancel-btn { border: 1px solid var(--line-strong); background: var(--box); color: var(--text-2); }
+
+    .hidden { display: none !important; }
+    .message { margin-top: 16px; text-align: center; font-size: 15px; min-height: 20px; }
+    .message.error { color: var(--danger); }
+    .message.success { color: var(--success); }
+    .back { display: block; margin-top: 16px; text-align: center; color: var(--accent-text); text-decoration: none; font-size: 14px; }
+    /* 로그인 확인 + 정보 불러오기가 끝나기 전에는 화면을 숨김 */
+    #content-area { visibility: hidden; }
+  </style>
+</head>
+<body>
+  <div class="card" id="content-area">
+    <h1>마이페이지</h1>
+
+    <dl class="info">
+      <div class="info-row">
+        <dt>이름</dt>
+        <dd id="nameValue"></dd>
+      </div>
+
+      <!-- 이름 바로 아래: 닉네임 -->
+      <div class="info-row">
+        <dt>닉네임</dt>
+        <dd>
+          <!-- 평소: 닉네임 + "설정" 버튼 -->
+          <div class="nickname-view" id="nicknameView">
+            <span id="nicknameValue"></span>
+            <button type="button" class="small-btn" id="editBtn">설정</button>
+          </div>
+
+          <!-- "설정"을 누르면 나오는 입력칸 (처음엔 숨김) -->
+          <form class="nickname-form hidden" id="nicknameForm">
+            <input type="text" id="nickname" maxlength="20" autocomplete="nickname" aria-label="닉네임">
+            <p class="hint">2~20자로 입력해주세요</p>
+            <div class="form-buttons">
+              <button type="submit" class="save-btn" id="saveBtn">저장</button>
+              <button type="button" class="cancel-btn" id="cancelBtn">취소</button>
+            </div>
+          </form>
+        </dd>
+      </div>
+
+      <div class="info-row">
+        <dt>아이디</dt>
+        <dd id="emailValue"></dd>
+      </div>
+
+      <div class="info-row">
+        <dt>가입일</dt>
+        <dd id="joinedValue"></dd>
+      </div>
+    </dl>
+
+    <div class="message" id="message"></div>
+    <a class="back" href="index.html">← 홈으로</a>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    const nicknameView = document.getElementById('nicknameView');
+    const nicknameValue = document.getElementById('nicknameValue');
+    const editBtn = document.getElementById('editBtn');
+    const form = document.getElementById('nicknameForm');
+    const nicknameInput = document.getElementById('nickname');
+    const saveBtn = document.getElementById('saveBtn');
+    const cancelBtn = document.getElementById('cancelBtn');
+    const message = document.getElementById('message');
+
+    let ready = false;         // 로그인 확인 + 정보 불러오기가 끝났는지
+    let currentSession = null;
+    let savedNickname = '';    // 지금 저장되어 있는 닉네임 (없으면 빈 문자열)
+
+    // 날짜 표시: 2026.11.24
+    function formatDate(value) {
+      if (!value) return '';
+      const d = new Date(value);
+      const pad = (n) => String(n).padStart(2, '0');
+      return d.getFullYear() + '.' + pad(d.getMonth() + 1) + '.' + pad(d.getDate());
+    }
+
+    // 값이 없으면 회색 글씨로 안내 문구 표시
+    function setValue(el, value, emptyText) {
+      el.textContent = value || emptyText;
+      el.classList.toggle('empty-value', !value);
+    }
+
+    function showMessage(text, type) {
+      message.textContent = text;
+      message.className = 'message' + (type ? ' ' + type : '');
+    }
+
+    function clearMessage() {
+      showMessage('');
+      nicknameInput.classList.remove('invalid');
+    }
+
+    function showError(text) {
+      showMessage(text, 'error');
+      nicknameInput.classList.add('invalid');
+    }
+
+    // 닉네임 보기 모드 ↔ 입력 모드 전환
+    function openForm() {
+      clearMessage();
+      nicknameInput.value = savedNickname;
+      nicknameView.classList.add('hidden');
+      form.classList.remove('hidden');
+      nicknameInput.focus();
+    }
+
+    function closeForm() {
+      clearMessage();
+      form.classList.add('hidden');
+      nicknameView.classList.remove('hidden');
+    }
+
+    function renderNickname() {
+      setValue(nicknameValue, savedNickname, '설정된 닉네임이 없습니다');
+    }
+
+    // 1) 로그인 확인 → 2) 이름·아이디·가입일 표시 → 3) profiles에서 내 닉네임 가져오기
+    (async () => {
+      const { data: sessionData } = await supabaseClient.auth.getSession();
+      if (!sessionData.session) {
+        location.replace('login.html');
+        return;
+      }
+      currentSession = sessionData.session;
+      const user = currentSession.user;
+
+      // 이름: 회원가입 때 받은 이름(user_metadata.name)
+      const name = user.user_metadata && typeof user.user_metadata.name === 'string'
+        ? user.user_metadata.name.trim()
+        : '';
+      setValue(document.getElementById('nameValue'), name, '이름 없음');
+      // 아이디: 로그인할 때 쓰는 이메일
+      setValue(document.getElementById('emailValue'), user.email, '-');
+      // 가입일: 계정이 만들어진 날짜
+      setValue(document.getElementById('joinedValue'), formatDate(user.created_at), '-');
+
+      const { data, error } = await supabaseClient
+        .from('profiles')
+        .select('nickname')
+        .eq('user_id', user.id)
+        .maybeSingle();
+
+      if (error) {
+        showMessage(error.message, 'error');
+      } else if (data && data.nickname) {
+        savedNickname = data.nickname;
+      }
+      renderNickname();
+
+      ready = true;
+      document.getElementById('content-area').style.visibility = 'visible';
+    })();
+
+    // 보는 중에 로그아웃하면 로그인 화면으로
+    supabaseClient.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') location.replace('login.html');
+    });
+
+    editBtn.addEventListener('click', () => {
+      if (ready) openForm();
+    });
+    cancelBtn.addEventListener('click', closeForm);
+    nicknameInput.addEventListener('input', clearMessage);
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!ready) return;
+
+      const nickname = nicknameInput.value.trim();
+
+      // 닉네임은 2~20자만 (앞뒤 공백 제외, 이모지도 1자로 셈)
+      const length = [...nickname].length;
+      if (length < 2 || length > 20) {
+        showError('닉네임은 2~20자로 입력해주세요');
+        nicknameInput.focus();
+        return;
+      }
+
+      saveBtn.disabled = true;
+      clearMessage();
+
+      // upsert: user_id 기준으로 처음이면 새로 만들고, 있으면 닉네임만 고침
+      const { error } = await supabaseClient
+        .from('profiles')
+        .upsert(
+          { user_id: currentSession.user.id, nickname },
+          { onConflict: 'user_id' }
+        );
+
+      saveBtn.disabled = false;
+
+      if (error) {
+        // 다른 사람이 이미 쓰는 닉네임 (nickname 중복 금지 규칙)
+        if ((error.message || '').includes('profiles_nickname_key')) {
+          showError('이미 사용 중인 닉네임입니다');
+        } else {
+          showError(error.message);
+        }
+        return;
+      }
+
+      // 저장 성공 → 입력칸 닫고 새 닉네임 표시
+      savedNickname = nickname;
+      renderNickname();
+      closeForm();
+      showMessage('저장되었습니다', 'success');
+    });
+  </script>
+</body>
+</html>

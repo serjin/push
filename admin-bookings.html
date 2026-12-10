@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>상담 관리</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="common.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      background: var(--bg);
+      font-family: system-ui, -apple-system, "Malgun Gothic", sans-serif;
+      padding: 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 1000px;
+      background: var(--box);
+      border-radius: 12px;
+      padding: 32px 28px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+    }
+    h1 { margin: 0 0 24px; font-size: 22px; }
+    .count { margin: -12px 0 16px; font-size: 14px; color: var(--muted); }
+
+    /* 좁은 화면에서는 표만 가로로 스크롤 */
+    .table-wrap { overflow-x: auto; margin-bottom: 24px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td {
+      padding: 10px 8px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: var(--box-soft); color: var(--text-2); font-weight: 600; white-space: nowrap; }
+    td { color: var(--text); }
+    td.nowrap { white-space: nowrap; }
+    /* 상담 주제: 줄바꿈 그대로 보여주고, 긴 단어도 칸 안에서 줄바꿈 */
+    td.topic { min-width: 240px; white-space: pre-wrap; word-break: break-word; }
+    .empty-value { color: var(--faint); }
+
+    /* 상태 칸: 상태 배지 + 버튼들 */
+    td.status-cell { white-space: nowrap; }
+    .status-badge {
+      display: inline-block;
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: bold;
+      line-height: 1.5;
+      color: #fff;
+    }
+    .status-badge.pending  { background: var(--faint); } /* 대기 = 회색 */
+    .status-badge.approved { background: var(--success); } /* 승인 = 초록 */
+    .status-badge.rejected { background: var(--danger-bg); } /* 거절 = 빨강 */
+    .btn-row { display: flex; gap: 6px; margin-top: 6px; }
+    .status-btn {
+      padding: 4px 10px;
+      border: 1px solid var(--line-strong);
+      border-radius: 6px;
+      background: var(--box);
+      color: var(--text-2);
+      font-size: 13px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .status-btn.approve:hover:not(:disabled) { border-color: var(--success); color: var(--success); }
+    .status-btn.reject:hover:not(:disabled)  { border-color: var(--danger); color: var(--danger); }
+    .status-btn:disabled { color: var(--faint); border-color: var(--line); cursor: default; }
+
+    .action-message { margin: 0 0 16px; text-align: center; font-size: 14px; color: var(--danger); }
+
+    .status { text-align: center; color: var(--muted); margin: 0 0 24px; }
+    .status.error { color: var(--danger); }
+    .hidden { display: none; }
+    .back { display: block; text-align: center; color: var(--accent-text); text-decoration: none; font-size: 14px; }
+    /* 관리자 확인이 끝나기 전에는 화면을 숨김 */
+    #content-area { visibility: hidden; }
+  </style>
+</head>
+<body>
+  <div class="card" id="content-area">
+    <h1>상담 관리</h1>
+    <p class="count hidden" id="count"></p>
+    <!-- 상태 바꾸기 실패 안내 (예: 권한이 없습니다) -->
+    <p class="action-message hidden" id="actionMessage"></p>
+
+    <p class="status" id="status">불러오는 중...</p>
+
+    <div class="table-wrap hidden" id="tableWrap">
+      <table>
+        <thead>
+          <tr>
+            <th>이름</th>
+            <th>주제</th>
+            <th>상담 시간</th>
+            <th>상태</th>
+          </tr>
+        </thead>
+        <tbody id="bookingRows"></tbody>
+      </table>
+    </div>
+
+    <a class="back" href="index.html">← 홈으로</a>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    const statusEl = document.getElementById('status');
+    const countEl = document.getElementById('count');
+    const tableWrap = document.getElementById('tableWrap');
+    const rowsEl = document.getElementById('bookingRows');
+    const actionMessage = document.getElementById('actionMessage');
+
+    const KST_OFFSET = 9 * 60 * 60 * 1000; // 한국 시간 = UTC + 9시간
+    let loadNo = 0; // 늦게 도착한 이전 불러오기 결과를 버리기 위한 번호
+
+    // 상태 값: 데이터베이스에 영어로 들어 있든 한글로 들어 있든 같은 말로 다시 저장
+    const STATUS_WORDS = {
+      en: { pending: 'pending', approved: 'approved', rejected: 'rejected' },
+      ko: { pending: '대기', approved: '승인', rejected: '거절' },
+    };
+    const STATUS_LABEL = { pending: '대기', approved: '승인', rejected: '거절' };
+
+    // 'approved' / '승인' → { kind: 'approved', lang: 'en' | 'ko' }
+    function parseStatus(status) {
+      const s = String(status || '').toLowerCase();
+      for (const lang of ['en', 'ko']) {
+        for (const kind of ['pending', 'approved', 'rejected']) {
+          if (STATUS_WORDS[lang][kind] === s) return { kind, lang };
+        }
+      }
+      return { kind: 'pending', lang: 'en' }; // 알 수 없는 값은 대기로 봄
+    }
+
+    function showActionError(text) {
+      actionMessage.textContent = text;
+      actionMessage.classList.toggle('hidden', !text);
+    }
+
+    // Supabase 오류를 사람이 읽기 쉬운 문구로
+    function friendlyError(error) {
+      const text = (error && error.message) || '오류가 발생했습니다';
+      if (text.includes('bookings_one_approved_per_slot')) {
+        return '같은 시간에 이미 승인된 신청이 있습니다';
+      }
+      return text;
+    }
+
+    // 관리자가 아니면 홈으로 (replace: 뒤로가기로 이 화면에 돌아오지 않도록)
+    function kickOut() {
+      location.replace('index.html');
+    }
+
+    // 상담 시간 표시: 2026.12.03 (목) 10:00 — 보는 사람 컴퓨터 시간대와 상관없이 한국 시간으로
+    function formatSlot(value) {
+      if (!value) return '';
+      const d = new Date(new Date(value).getTime() + KST_OFFSET);
+      const pad = (n) => String(n).padStart(2, '0');
+      const week = ['일', '월', '화', '수', '목', '금', '토'][d.getUTCDay()];
+      return d.getUTCFullYear() + '.' + pad(d.getUTCMonth() + 1) + '.' + pad(d.getUTCDate()) +
+        ' (' + week + ') ' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes());
+    }
+
+    function showStatus(text, isError) {
+      statusEl.textContent = text;
+      statusEl.classList.toggle('error', !!isError);
+      statusEl.classList.remove('hidden');
+    }
+
+    // 표의 한 칸 만들기 (값이 없으면 회색 "-")
+    function cell(value, className) {
+      const td = document.createElement('td');
+      if (className) td.className = className;
+      if (value) {
+        td.textContent = value;
+      } else {
+        td.textContent = '-';
+        td.classList.add('empty-value');
+      }
+      return td;
+    }
+
+    // 1) 로그인 확인 → 2) 관리자 확인 → 3) 화면 보여주기 → 4) 신청 불러오기
+    (async () => {
+      const { data: sessionData } = await supabaseClient.auth.getSession();
+      const session = sessionData.session;
+      if (!session) return kickOut();               // 로그인 안 함
+
+      const admin = await isAdmin(session);
+      if (!admin) return kickOut();                 // 관리자 아님
+
+      document.getElementById('content-area').style.visibility = 'visible';
+      loadBookings();
+    })();
+
+    // 모든 신청 불러오기 (상담 시간순)
+    async function loadBookings() {
+      const myLoad = ++loadNo;
+
+      const { data, error } = await supabaseClient
+        .from('bookings')
+        .select('id, name, topic, slot, status')
+        .order('slot', { ascending: true })
+        .order('created_at', { ascending: true }); // 같은 시간이면 먼저 신청한 순
+
+      if (myLoad !== loadNo) return;
+
+      if (error) {
+        tableWrap.classList.add('hidden');
+        countEl.classList.add('hidden');
+        showStatus(friendlyError(error), true);
+        return;
+      }
+      if (!data || data.length === 0) {
+        tableWrap.classList.add('hidden');
+        countEl.classList.add('hidden');
+        showStatus('신청이 없습니다.');
+        return;
+      }
+
+      rowsEl.innerHTML = '';
+      for (const item of data) {
+        const tr = document.createElement('tr');
+        tr.append(
+          cell(item.name, 'nowrap'),
+          cell(item.topic, 'topic'),
+          cell(formatSlot(item.slot), 'nowrap'),
+          statusCell(item)
+        );
+        rowsEl.appendChild(tr);
+      }
+
+      const pendingCount = data.filter((item) => parseStatus(item.status).kind === 'pending').length;
+      countEl.textContent = '전체 ' + data.length + '건 · 대기 ' + pendingCount + '건';
+      countEl.classList.remove('hidden');
+      statusEl.classList.add('hidden');
+      tableWrap.classList.remove('hidden');
+    }
+
+    // 상태 칸: 지금 상태 배지 + 버튼
+    //   대기 → "승인"·"거절" / 승인 → "승인 취소"(거절로 바꿈) / 거절 → 버튼 없음
+    function statusCell(item) {
+      const td = document.createElement('td');
+      td.className = 'status-cell';
+
+      const { kind, lang } = parseStatus(item.status);
+      const badge = document.createElement('span');
+      badge.className = 'status-badge ' + kind;
+      badge.textContent = STATUS_LABEL[kind];
+      td.appendChild(badge);
+
+      const buttons = [];
+      if (kind === 'pending') {
+        buttons.push({ label: '승인', next: 'approved', cls: 'approve' });
+        buttons.push({ label: '거절', next: 'rejected', cls: 'reject' });
+      } else if (kind === 'approved') {
+        buttons.push({ label: '승인 취소', next: 'rejected', cls: 'reject' });
+      }
+
+      if (buttons.length) {
+        const row = document.createElement('div');
+        row.className = 'btn-row';
+        const btnEls = buttons.map((b) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'status-btn ' + b.cls;
+          btn.textContent = b.label;
+          return btn;
+        });
+        buttons.forEach((b, i) => {
+          btnEls[i].addEventListener('click', () =>
+            changeStatus(item.id, STATUS_WORDS[lang][b.next], btnEls));
+          row.appendChild(btnEls[i]);
+        });
+        td.appendChild(row);
+      }
+      return td;
+    }
+
+    // 상태 바꾸기 → 저장 → 표 다시 불러오기
+    async function changeStatus(id, nextStatus, btnEls) {
+      btnEls.forEach((b) => { b.disabled = true; }); // 저장이 끝날 때까지 다시 못 누르게
+      showActionError('');
+
+      // 바뀐 줄을 돌려받아서 실제로 저장됐는지 확인
+      // (권한이 없으면 오류 없이 0줄이 바뀌기 때문)
+      const { data, error } = await supabaseClient
+        .from('bookings')
+        .update({ status: nextStatus })
+        .eq('id', id)
+        .select('id');
+
+      if (error) {
+        btnEls.forEach((b) => { b.disabled = false; });
+        showActionError(friendlyError(error));
+        return;
+      }
+      if (!data || data.length === 0) {
+        btnEls.forEach((b) => { b.disabled = false; });
+        showActionError('권한이 없습니다');
+        return;
+      }
+
+      loadBookings();
+    }
+
+    // 보는 중에 로그아웃하면 바로 홈으로
+    supabaseClient.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') kickOut();
+    });
+  </script>
+</body>
+</html>

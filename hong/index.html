@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>홍길동 포트폴리오</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swiper@11.1.14/swiper-bundle.min.css">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header class="header" id="header">
+  <div class="wrap bar">
+    <h1><a class="logo" href="#">HONG GILDONG</a></h1>
+    <nav class="menu">
+      <h2 class="blind">주 메뉴 영역</h2>
+      <ul>
+        <li><a href="#about">About</a></li>
+        <li><a href="#skills">Skills</a></li>
+        <li><a href="#portfolio">Portfolio</a></li>
+        <li><a href="blog.html">Blog</a></li>
+        <li><a href="#board">Board</a></li>
+        <li><a href="#contact">Contact</a></li>
+      </ul>
+    </nav>
+    <a class="header-btn" href="#contact">작업 문의하기 →</a>
+    <button class="menu-btn" type="button" aria-label="메뉴 열기" onclick="toggleMenu()">
+      <span></span>
+      <span></span>
+      <span></span>
+    </button>
+  </div>
+</header>
+
+<main>
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <span class="eyebrow">UI/UX DESIGNER</span>
+      <h2 class="hero-name">홍길동</h2>
+      <strong class="hero-sub">사용하는 사람이 헤매지 않는 화면을 만듭니다.</strong>
+      <p class="hero-desc">웹과 모바일 서비스의 화면 구조와 사용 흐름을 설계하고, 디자인을 HTML과 CSS로 직접 구현합니다.</p>
+      <div class="cta">
+        <a class="btn btn-navy" href="#portfolio">포트폴리오 보기 →</a>
+        <a class="btn btn-line" href="#contact">연락하기</a>
+      </div>
+    </div>
+    <div class="hero-photo">
+      <img src="img/visual.jpg" alt="홍길동 프로필 사진">
+    </div>
+    <div class="hero-tag">UI/UX<br>WEB<br>APP</div>
+    <div class="hero-index">01</div>
+  </div>
+  <a class="scroll" href="#about">Scroll</a>
+</section>
+
+<section class="sec about" id="about">
+  <div class="wrap about-grid">
+    <div class="about-text">
+      <span class="no">02</span>
+      <h2 class="title">About Me</h2>
+      <strong class="about-lead">홍길동,<br>UI/UX 디자이너입니다.</strong>
+      <p class="muted">웹과 모바일 서비스의 화면을 설계합니다. 사용자 조사부터 프로토타입, HTML·CSS 구현까지 한 흐름으로 작업합니다.</p>
+      <p class="muted">화면을 만들 때는 사용 순서를 먼저 그리고, 각 화면에 필요한 요소만 남깁니다. 글자 대비, 대체 텍스트, 키보드 이동 같은 접근성 기준도 함께 확인합니다.</p>
+      <a class="btn btn-line" href="#portfolio">더 알아보기 →</a>
+    </div>
+    <div class="about-photo">
+      <div class="about-img"></div>
+    </div>
+    <dl class="info">
+      <div class="info-row">
+        <dt class="info-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg>위치</dt><dd class="info-value">서울특별시 강남구</dd>
+      </div>
+      <div class="info-row">
+        <dt class="info-label"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>이메일</dt><dd class="info-value">hong@example.com</dd>
+      </div>
+      <div class="info-row">
+        <dt class="info-label"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 13h18"/></svg>경력</dt><dd class="info-value">프리랜서 2년</dd>
+      </div>
+      <div class="info-row">
+        <dt class="info-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c0 1.5 3 3 6 3s6-1.5 6-3v-5"/></svg>학력</dt><dd class="info-value">OO대학교 시각디자인과 졸업</dd>
+      </div>
+      <div class="info-row">
+        <dt class="info-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.6-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.4-7 10-7 10z"/></svg>관심 분야</dt><dd class="info-value">UI/UX, 웹 디자인, 사용자 리서치</dd>
+      </div>
+      <div class="info-row">
+        <dt class="info-label"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>작업 방식</dt><dd class="info-value">기획 · 설계 · 구현을 한 사람이 진행</dd>
+      </div>
+    </dl>
+  </div>
+</section>
+
+<section class="sec skills" id="skills">
+  <div class="wrap skills-grid">
+    <div class="skills-text">
+      <span class="no">03</span>
+      <h2 class="title">Skills</h2>
+      <p>화면 설계부터 디자인 제작, HTML·CSS 구현, 일정 정리까지 아래 도구로 작업할 수 있습니다.</p>
+    </div>
+    <ul class="tools">
+      <li class="tool">
+        <svg class="tool-ic" style="width:34px" viewBox="0 0 24 36"><path fill="#f24e1e" d="M0 6a6 6 0 0 1 6-6h6v12H6a6 6 0 0 1-6-6z"/><path fill="#ff7262" d="M12 0h6a6 6 0 0 1 0 12h-6z"/><path fill="#a259ff" d="M0 18a6 6 0 0 1 6-6h6v12H6a6 6 0 0 1-6-6z"/><circle fill="#1abcfe" cx="18" cy="18" r="6"/><path fill="#0acf83" d="M0 30a6 6 0 0 1 6-6h6v6a6 6 0 1 1-12 0z"/></svg>
+        <h3 class="tool-name">Figma</h3><span class="tool-sub">UI/UX Design</span>
+        <p class="tool-desc">화면 설계와 프로토타입 제작, 컴포넌트 정리가 가능합니다.</p>
+      </li>
+      <li class="tool">
+        <div class="tool-ic badge ps">Ps</div>
+        <h3 class="tool-name">Photoshop</h3><span class="tool-sub">Image Editing</span>
+        <p class="tool-desc">이미지 보정과 목업 제작이 가능합니다.</p>
+      </li>
+      <li class="tool">
+        <div class="tool-ic badge ai">Ai</div>
+        <h3 class="tool-name">Illustrator</h3><span class="tool-sub">Graphic Design</span>
+        <p class="tool-desc">아이콘과 로고 같은 벡터 작업이 가능합니다.</p>
+      </li>
+      <li class="tool">
+        <div class="tool-ic badge ae">Ae</div>
+        <h3 class="tool-name">After Effects</h3><span class="tool-sub">Motion Graphics</span>
+        <p class="tool-desc">화면 전환과 간단한 모션 시안 제작이 가능합니다.</p>
+      </li>
+      <li class="tool">
+        <div class="tool-ic badge html">5</div>
+        <h3 class="tool-name">HTML5</h3><span class="tool-sub">Markup</span>
+        <p class="tool-desc">디자인한 화면의 구조를 마크업할 수 있습니다.</p>
+      </li>
+      <li class="tool">
+        <div class="tool-ic badge css">3</div>
+        <h3 class="tool-name">CSS3</h3><span class="tool-sub">Style</span>
+        <p class="tool-desc">레이아웃과 반응형 스타일을 작성할 수 있습니다.</p>
+      </li>
+      <li class="tool">
+        <div class="tool-ic badge js">JS</div>
+        <h3 class="tool-name">JavaScript</h3><span class="tool-sub">Interaction</span>
+        <p class="tool-desc">탭, 슬라이더 같은 간단한 동작을 구현할 수 있습니다.</p>
+      </li>
+      <li class="tool">
+        <div class="tool-ic badge nt">N</div>
+        <h3 class="tool-name">Notion</h3><span class="tool-sub">Project Manage</span>
+        <p class="tool-desc">일정과 작업 내용을 정리해 공유할 수 있습니다.</p>
+      </li>
+    </ul>
+  </div>
+</section>
+
+<section class="sec portfolio" id="portfolio">
+  <div class="wrap">
+    <div class="head-row">
+      <div>
+        <span class="no">04</span>
+        <h2 class="title">Portfolio</h2>
+      </div>
+      <div class="filter">
+        <button type="button" class="filter-btn on" onclick="filterProjects('all', this)">All</button>
+        <button type="button" class="filter-btn" onclick="filterProjects('web', this)">Web</button>
+        <button type="button" class="filter-btn" onclick="filterProjects('mobile', this)">Mobile</button>
+        <button type="button" class="filter-btn" onclick="filterProjects('branding', this)">Branding</button>
+      </div>
+    </div>
+
+    <div class="project" data-type="web">
+      <a class="project-img" href="#"><img src="img/project-shop.jpg" alt="OO 쇼핑몰 리뉴얼 화면"></a>
+      <div>
+        <span class="meta">01 · Web · Renewal</span>
+        <h3 class="project-title">OO 쇼핑몰 리뉴얼</h3>
+        <p class="muted">기존 쇼핑몰의 상품 목록과 결제 흐름을 정리해 구매 단계를 줄인 리뉴얼 프로젝트입니다. 모바일과 PC에서 같은 구조로 보이도록 반응형으로 설계했습니다.</p>
+        <dl class="project-facts">
+          <div class="fact"><dt>역할</dt><dd>UI/UX 설계, 화면 디자인</dd></div>
+          <div class="fact"><dt>기간</dt><dd>2025.03 – 2025.06</dd></div>
+          <div class="fact"><dt>도구</dt><dd>Figma, HTML, CSS</dd></div>
+        </dl>
+        <div class="tags"><span class="tag">#UI/UX 디자인</span><span class="tag">#프로토타입</span><span class="tag">#반응형 웹</span></div>
+        <a class="more" href="#">자세히 보기 →</a>
+      </div>
+    </div>
+
+    <div class="project reverse" data-type="mobile">
+      <a class="project-img" href="#"><img src="img/project-app.jpg" alt="여행 정보 앱 디자인 화면"></a>
+      <div>
+        <span class="meta">02 · Mobile · App</span>
+        <h3 class="project-title">여행 정보 앱 디자인</h3>
+        <p class="muted">여행 일정을 날짜별로 정리하고 장소를 한 화면에서 비교할 수 있는 모바일 앱 디자인입니다. 사용자 인터뷰를 바탕으로 일정 등록 단계를 3단계로 줄였습니다.</p>
+        <dl class="project-facts">
+          <div class="fact"><dt>역할</dt><dd>앱 UI 디자인, 프로토타입</dd></div>
+          <div class="fact"><dt>기간</dt><dd>2025.07 – 2025.09</dd></div>
+          <div class="fact"><dt>도구</dt><dd>Figma, Illustrator</dd></div>
+        </dl>
+        <div class="tags"><span class="tag">#UI/UX 디자인</span><span class="tag">#프로토타입</span><span class="tag">#앱 디자인</span></div>
+        <a class="more" href="#">자세히 보기 →</a>
+      </div>
+    </div>
+
+    <div class="project" data-type="web">
+      <a class="project-img" href="#"><img src="img/project-gallery.jpg" alt="갤러리 웹사이트 화면"></a>
+      <div>
+        <span class="meta">03 · Web · Gallery</span>
+        <h3 class="project-title">갤러리 웹사이트</h3>
+        <p class="muted">전시 작품을 분류별로 보여주는 온라인 갤러리 웹사이트입니다. 작품 이미지를 크게 보여주고, 작품 정보는 상세 화면에서 확인하도록 구성했습니다.</p>
+        <dl class="project-facts">
+          <div class="fact"><dt>역할</dt><dd>웹 디자인, 퍼블리싱</dd></div>
+          <div class="fact"><dt>기간</dt><dd>2025.10 – 2025.12</dd></div>
+          <div class="fact"><dt>도구</dt><dd>Figma, HTML, CSS, JavaScript</dd></div>
+        </dl>
+        <div class="tags"><span class="tag">#UI/UX 디자인</span><span class="tag">#웹 디자인</span><span class="tag">#콘텐츠 구성</span></div>
+        <a class="more" href="#">자세히 보기 →</a>
+      </div>
+    </div>
+    <div class="empty" id="empty">이 분류의 작업물은 아직 없습니다.</div>
+  </div>
+</section>
+
+<section class="sec blog" id="blog">
+  <div class="wrap blog-grid">
+    <div class="blog-text">
+      <span class="no">05</span>
+      <h2 class="title">Blog</h2>
+      <p class="muted">디자인과 개발 관련 글을 정리했습니다.</p>
+      <div class="arrows">
+        <button type="button" class="round on" onclick="moveBlog(-1)">←<span class="blind">이전</span></button>
+        <button type="button" class="round" onclick="moveBlog(1)">→<span class="blind">다음</span></button>
+      </div>
+    </div>
+    <div class="blog-track swiper" id="blog-track">
+      <div class="swiper-wrapper">
+        <!-- blog 테이블의 최신 글이 여기에 들어감 (아래 스크립트) -->
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec board" id="board">
+  <div class="wrap board-wrap">
+    <div class="head-row">
+      <div>
+        <span class="no">06</span>
+        <h2 class="title">Board</h2>
+        <p class="muted" style="margin:8px 0 0">공지와 작업 관련 글을 확인할 수 있습니다.</p>
+      </div>
+    </div>
+    <ol class="board-top">
+      <li><a class="board-row" href="#"><span class="board-no">5</span><p class="board-title"><strong class="notice">공지</strong>포트폴리오 사이트를 열었습니다</p><span class="board-date">2026.10.20</span></a></li>
+      <li><a class="board-row" href="#"><span class="board-no">4</span><p class="board-title">첫 화면을 Claude Code로 만든 과정</p><span class="board-date">2026.10.15</span></a></li>
+      <li><a class="board-row" href="#"><span class="board-no">3</span><p class="board-title">글자 대비를 4.5 : 1로 맞추는 이유</p><span class="board-date">2026.10.08</span></a></li>
+      <li><a class="board-row" href="#"><span class="board-no">2</span><p class="board-title">벤치마킹은 구조를 배우는 일</p><span class="board-date">2026.09.28</span></a></li>
+      <li><a class="board-row" href="#"><span class="board-no">1</span><p class="board-title">포트폴리오 주제를 정한 과정</p><span class="board-date">2026.09.20</span></a></li>
+    </ol>
+    <a class="btn btn-line board-all" href="#">전체 보기 →</a>
+  </div>
+</section>
+
+<section class="sec contact" id="contact">
+  <div class="wrap contact-grid">
+    <div class="contact-text">
+      <span class="no">07</span>
+      <h2 class="title">Contact</h2>
+      <p>프로젝트 제안과 협업 문의는 이메일이나 아래 양식으로 보내주세요.</p>
+      <dl class="contact-info">
+        <div><dt>응답 시간</dt><dd>영업일 기준 2일 이내</dd></div>
+        <div><dt>작업 분야</dt><dd>웹·앱 UI/UX 설계, 웹 퍼블리싱</dd></div>
+        <div><dt>이메일</dt><dd>hong@example.com</dd></div>
+      </dl>
+      <div class="sns">
+        <a href="#" target="_blank" rel="noopener noreferrer" title="이메일 (새 창 열림)"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg></a>
+        <a href="#" target="_blank" rel="noopener noreferrer" title="인스타그램 (새 창 열림)">IG</a>
+        <a href="#" target="_blank" rel="noopener noreferrer" title="깃허브 (새 창 열림)">GH</a>
+        <a href="#" target="_blank" rel="noopener noreferrer" title="비핸스 (새 창 열림)">Bē</a>
+        <a href="#" target="_blank" rel="noopener noreferrer" title="링크드인 (새 창 열림)">in</a>
+      </div>
+    </div>
+    <form class="contact-form" action="#" method="post" onsubmit="return false">
+      <div><label class="blind" for="contact-name">이름</label><input type="text" id="contact-name" placeholder="이름 *"></div>
+      <div><label class="blind" for="contact-email">이메일</label><input type="text" id="contact-email" placeholder="이메일 *"></div>
+      <div class="full"><label class="blind" for="contact-message">메시지</label><textarea id="contact-message" placeholder="메시지 *" maxlength="500" oninput="countText(this)"></textarea><p class="count" id="count">0/500</p></div>
+      <button class="btn btn-white full" type="submit">보내기 →</button>
+    </form>
+  </div>
+</section>
+</main>
+
+<footer class="footer">
+  <div class="wrap foot-grid">
+    <div>
+      <p style="margin:0;font-weight:800">HONG GILDONG</p>
+      <small>© 2026 Hong Gildong. All rights reserved.</small>
+    </div>
+    <div class="foot-menu">
+      <a href="#about">About</a>
+      <a href="#skills">Skills</a>
+      <a href="#portfolio">Portfolio</a>
+      <a href="#blog">Blog</a>
+      <a href="#board">Board</a>
+      <a href="#contact">Contact</a>
+    </div>
+    <a class="round" href="#">↑</a>
+  </div>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/swiper@11.1.14/swiper-bundle.min.js"></script>
+<script src="js/script.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+// Supabase 연결 (공개용 키만 사용)
+var supabaseClient = supabase.createClient('https://bzupxkmthuqjvcvbcfrq.supabase.co', 'sb_publishable_P5MQw_kaPBX3A3xDFZHdDg_AGnYlmh-');
+
+// Blog 슬라이더: blog 테이블의 최신 글 6개를 카드로 넣기
+(async function () {
+  var wrapper = document.querySelector('#blog-track .swiper-wrapper');
+  var DEFAULT_IMG = 'img/visual.jpg'; // 사진이 없거나 깨졌을 때
+
+  function formatDate(value) {
+    if (!value) return '';
+    var d = new Date(value);
+    var pad = function (n) { return String(n).padStart(2, '0'); };
+    return d.getFullYear() + '. ' + pad(d.getMonth() + 1) + '. ' + pad(d.getDate());
+  }
+
+  // 기존 카드와 같은 구조: div.post-card.swiper-slide > a > img + .post-body
+  function createCard(post) {
+    var card = document.createElement('div');
+    card.className = 'post-card swiper-slide';
+
+    var a = document.createElement('a');
+    a.href = 'blog-detail.html?id=' + encodeURIComponent(post.id);
+
+    var img = document.createElement('img');
+    img.src = post.image_url || DEFAULT_IMG;
+    img.alt = '';
+    img.onerror = function () { this.onerror = null; this.src = DEFAULT_IMG; };
+
+    var body = document.createElement('div');
+    body.className = 'post-body';
+
+    var date = document.createElement('span');
+    date.className = 'post-date';
+    date.textContent = formatDate(post.created_at);
+
+    var title = document.createElement('h3');
+    title.className = 'post-title';
+    title.textContent = post.title;
+
+    var text = document.createElement('p');
+    text.className = 'post-text';
+    text.textContent = post.content || '';
+
+    body.append(date, title, text);
+    a.append(img, body);
+    card.appendChild(a);
+    return card;
+  }
+
+  // 글이 없거나 오류일 때 보여줄 안내 카드
+  function createMessageCard(message) {
+    var card = document.createElement('div');
+    card.className = 'post-card swiper-slide';
+    var body = document.createElement('div');
+    body.className = 'post-body';
+    var text = document.createElement('p');
+    text.className = 'post-text';
+    text.textContent = message;
+    body.appendChild(text);
+    card.appendChild(body);
+    return card;
+  }
+
+  var result = await supabaseClient
+    .from('blog')
+    .select('id, title, content, image_url, created_at')
+    .order('created_at', { ascending: false })
+    .limit(6);
+
+  if (result.error) {
+    wrapper.appendChild(createMessageCard('글을 불러오지 못했습니다.'));
+  } else if (result.data.length === 0) {
+    wrapper.appendChild(createMessageCard('아직 등록된 글이 없습니다.'));
+  } else {
+    for (var i = 0; i < result.data.length; i++) {
+      wrapper.appendChild(createCard(result.data[i]));
+    }
+  }
+
+  // 슬라이드를 새로 넣었으므로 Swiper에 다시 계산하라고 알려줌
+  blogSwiper.update();
+})();
+</script>
+</body>
+</html>

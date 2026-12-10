@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>자유게시판 글쓰기</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="common.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg);
+      font-family: system-ui, -apple-system, "Malgun Gothic", sans-serif;
+      padding: 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 480px;
+      background: var(--box);
+      border-radius: 12px;
+      padding: 32px 28px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+    }
+    h1 { margin: 0 0 24px; font-size: 22px; text-align: center; }
+    label { display: block; font-size: 14px; margin-bottom: 6px; color: var(--text-2); }
+    input, textarea {
+      width: 100%;
+      padding: 10px 12px;
+      margin-bottom: 16px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      font-size: 15px;
+      font-family: inherit;
+    }
+    textarea { min-height: 180px; resize: vertical; }
+    input:focus, textarea:focus { outline: none; border-color: var(--accent); }
+    input.invalid { border-color: var(--danger); }
+    button {
+      width: 100%;
+      padding: 12px;
+      border: none;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 16px;
+      cursor: pointer;
+    }
+    button:disabled { background: var(--accent-disabled); cursor: default; }
+    .message { margin-top: 16px; text-align: center; font-size: 15px; min-height: 20px; }
+    .message.error { color: var(--danger); }
+    .back { display: block; margin-top: 16px; text-align: center; color: var(--accent-text); text-decoration: none; font-size: 14px; }
+    .notice-check {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 16px;
+      font-size: 15px;
+      cursor: pointer;
+    }
+    .notice-check input { width: auto; margin: 0; cursor: pointer; }
+    .hidden { display: none; }
+    /* 로그인 확인이 끝나기 전에는 화면을 숨김 */
+    #content-area { visibility: hidden; }
+  </style>
+</head>
+<body>
+  <div class="card" id="content-area">
+    <h1>새 글 쓰기</h1>
+
+    <form id="boardForm">
+      <label for="title">제목</label>
+      <input type="text" id="title" maxlength="50">
+
+      <label for="content">내용</label>
+      <textarea id="content"></textarea>
+
+      <!-- 관리자에게만 보임 (처음엔 숨김) -->
+      <label class="notice-check hidden" id="noticeCheckRow">
+        <input type="checkbox" id="isNotice">
+        공지로 등록
+      </label>
+
+      <!-- 로그인한 사람 누구나 사용 가능 -->
+      <label class="notice-check">
+        <input type="checkbox" id="isSecret">
+        🔒 비밀글
+      </label>
+
+      <button type="submit" id="submitBtn">등록</button>
+    </form>
+
+    <div class="message" id="message"></div>
+    <a class="back" href="board.html">← 자유게시판으로</a>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    const form = document.getElementById('boardForm');
+    const titleInput = document.getElementById('title');
+    const contentInput = document.getElementById('content');
+    const submitBtn = document.getElementById('submitBtn');
+    const message = document.getElementById('message');
+
+    const noticeCheckRow = document.getElementById('noticeCheckRow');
+    const isNoticeInput = document.getElementById('isNotice');
+    const isSecretInput = document.getElementById('isSecret');
+
+    let ready = false;        // 로그인 확인 + 관리자 확인이 끝났는지
+    let currentSession = null; // 작성자 이름을 만들 때 사용
+    let admin = false;         // 관리자면 "공지로 등록" 체크박스 사용 가능
+
+    // 로그인 확인: 안 되어 있으면 바로 login.html로 이동
+    // 관리자 확인(admins 테이블)까지 끝난 뒤에 화면을 보여줌
+    (async () => {
+      const session = await getCurrentSession(); // common.js와 같은 방법, 못 읽으면 null
+      if (!session) {
+        location.replace('login.html');
+        return;
+      }
+      currentSession = session;
+      admin = await isAdmin(currentSession);
+      noticeCheckRow.classList.toggle('hidden', !admin);
+      ready = true;
+      document.getElementById('content-area').style.visibility = 'visible';
+    })();
+
+    // 쓰는 중에 로그아웃하면 바로 로그인 화면으로
+    supabaseClient.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') location.replace('login.html');
+    });
+
+    function showError(text) {
+      message.textContent = text;
+      message.className = 'message error';
+    }
+
+    function clearError() {
+      message.textContent = '';
+      message.className = 'message';
+      titleInput.classList.remove('invalid');
+    }
+
+    // 저장 오류 문구: 제목 길이 규칙(board_title_check)에 걸리면 알기 쉬운 문구로 바꿈
+    function saveErrorText(error) {
+      if ((error.message || '').includes('board_title_check')) {
+        titleInput.classList.add('invalid');
+        return '제목은 1~50자로 입력해주세요';
+      }
+      return error.message;
+    }
+
+    titleInput.addEventListener('input', clearError);
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!ready) return;
+
+      const title = titleInput.value.trim();
+      const content = contentInput.value.trim();
+
+      // 제목이 비어 있으면(공백만 있어도) 저장 막기
+      if (!title) {
+        showError('제목을 입력해주세요');
+        titleInput.classList.add('invalid');
+        titleInput.focus();
+        return;
+      }
+
+      submitBtn.disabled = true;
+      clearError();
+
+      // user_id는 보내지 않음 (데이터베이스가 자동으로 채움)
+      // is_notice: 관리자가 체크했을 때만 true, 그 외에는 false
+      const { error } = await supabaseClient.from('board').insert({
+        title,
+        content,
+        author_name: getAuthorName(currentSession),
+        is_notice: admin && isNoticeInput.checked,
+        is_secret: isSecretInput.checked // 체크하면 비밀글
+      });
+
+      if (error) {
+        submitBtn.disabled = false;
+        showError(saveErrorText(error));
+        return;
+      }
+
+      // 등록 성공 → 자유게시판 목록으로
+      // (replace: 뒤로가기 시 작성 화면으로 돌아오지 않도록)
+      location.replace('board.html');
+    });
+  </script>
+</body>
+</html>

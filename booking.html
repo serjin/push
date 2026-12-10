@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>상담 신청</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="common.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      background: var(--bg);
+      font-family: system-ui, -apple-system, "Malgun Gothic", sans-serif;
+      padding: 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 520px;
+      background: var(--box);
+      border-radius: 12px;
+      padding: 32px 28px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+    }
+    h1 { margin: 0 0 24px; font-size: 22px; text-align: center; }
+    h2 { margin: 32px 0 12px; font-size: 18px; }
+    label, .label { display: block; font-size: 14px; margin-bottom: 6px; color: var(--text-2); }
+    input[type="text"], textarea {
+      width: 100%;
+      padding: 10px 12px;
+      margin-bottom: 16px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      font-size: 15px;
+      font-family: inherit;
+    }
+    textarea { min-height: 100px; resize: vertical; }
+    input:focus, textarea:focus { outline: none; border-color: var(--accent); }
+    input.invalid, textarea.invalid { border-color: var(--danger); }
+
+    /* ───── 한 달 달력 ───── */
+    .calendar { margin-bottom: 20px; }
+    .cal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+    .cal-title { font-size: 17px; font-weight: bold; color: var(--text); }
+    .cal-nav {
+      width: 34px; height: 34px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      background: var(--box);
+      color: var(--text-2);
+      font-size: 16px;
+      cursor: pointer;
+    }
+    .cal-nav:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-text); }
+    .cal-nav:disabled { color: var(--line-strong); border-color: var(--line); cursor: default; }
+    .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+    .cal-week {
+      padding: 4px 0;
+      text-align: center;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .cal-week.sun { color: var(--danger); }
+    .cal-week.sat { color: var(--accent-text); }
+    .cal-day {
+      min-height: 62px;
+      padding: 4px 2px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--box);
+      color: var(--text);
+      font-family: inherit;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      cursor: pointer;
+    }
+    .cal-day:hover:not(:disabled) { border-color: var(--accent); }
+    .cal-day .num { font-size: 14px; }
+    .cal-day.sun .num { color: var(--danger); }
+    .cal-day.sat .num { color: var(--accent-text); }
+    .cal-day.today .num { font-weight: bold; text-decoration: underline; }
+    .cal-day.selected { background: var(--accent); border-color: var(--accent); }
+    .cal-day.selected .num { color: #fff; }
+    .cal-day:disabled { background: var(--box-soft); cursor: default; }
+    .cal-day:disabled .num { color: var(--line-strong); }
+    .cal-blank { min-height: 62px; }
+    .tag {
+      padding: 0 5px;
+      border-radius: 999px;
+      font-size: 11px;
+      line-height: 1.6;
+      white-space: nowrap;
+    }
+    .tag.booked { background: var(--warn-soft); color: var(--warn); } /* 예약N */
+    .tag.mine   { background: var(--accent-soft-2); color: var(--accent-text); } /* 내신청 */
+    .cal-day.selected .tag { background: var(--box); }
+    .cal-day:disabled .tag { opacity: 0.5; }
+
+    /* 상담 시간 버튼 4개 */
+    .slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 6px; }
+    .slot-btn {
+      padding: 10px 4px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      background: var(--box);
+      color: var(--text);
+      font-size: 15px;
+      font-family: inherit;
+      cursor: pointer;
+      line-height: 1.3;
+    }
+    .slot-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-text); }
+    .slot-btn.selected { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .slot-btn:disabled { background: var(--bg); color: var(--faint); cursor: default; }
+    .slot-btn small { display: block; font-size: 12px; }
+    .slot-hint { margin: 0 0 16px; font-size: 13px; color: var(--muted); min-height: 18px; }
+
+    .submit-btn {
+      width: 100%;
+      padding: 12px;
+      border: none;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 16px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .submit-btn:disabled { background: var(--accent-disabled); cursor: default; }
+    .message { margin-top: 16px; text-align: center; font-size: 15px; min-height: 20px; }
+    .message.error { color: var(--danger); }
+    .message.success { color: var(--success); }
+
+    /* 내 신청 내역 */
+    .list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+    .list li {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 4px;
+      border-bottom: 1px solid var(--line);
+    }
+    .list .info { flex: 1; min-width: 0; }
+    .list .when { font-size: 15px; color: var(--text); }
+    .list .topic { font-size: 13px; color: var(--muted); word-break: break-all; }
+    .list .empty { justify-content: center; color: var(--faint); font-size: 14px; }
+    .badge {
+      flex-shrink: 0;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 13px;
+      color: #fff;
+    }
+    .badge.pending  { background: var(--faint); } /* 대기 = 회색 */
+    .badge.approved { background: var(--success); } /* 승인 = 초록 */
+    .badge.rejected { background: var(--danger-bg); } /* 거절 = 빨강 */
+    .cancel-btn {
+      flex-shrink: 0;
+      padding: 5px 10px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      background: var(--box);
+      color: var(--text-2);
+      font-size: 13px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .cancel-btn:hover:not(:disabled) { border-color: var(--danger); color: var(--danger); }
+    .cancel-btn:disabled { color: var(--faint); cursor: default; }
+
+    .back { display: block; margin-top: 24px; text-align: center; color: var(--accent-text); text-decoration: none; font-size: 14px; }
+    /* 로그인 확인이 끝나기 전에는 화면을 숨김 */
+    #content-area { visibility: hidden; }
+  </style>
+</head>
+<body>
+  <div class="card" id="content-area">
+    <h1>상담 신청</h1>
+
+    <form id="bookingForm">
+      <span class="label">날짜</span>
+      <div class="calendar">
+        <div class="cal-head">
+          <button type="button" class="cal-nav" id="prevMonth" aria-label="이전 달">‹</button>
+          <span class="cal-title" id="calTitle"></span>
+          <button type="button" class="cal-nav" id="nextMonth" aria-label="다음 달">›</button>
+        </div>
+        <div class="cal-grid" id="calGrid"></div>
+      </div>
+
+      <span class="label">상담 시간</span>
+      <div class="slots" id="slots"></div>
+      <p class="slot-hint" id="slotHint">날짜를 먼저 골라주세요</p>
+
+      <label for="name">이름</label>
+      <input type="text" id="name" autocomplete="name">
+
+      <label for="topic">상담 주제</label>
+      <textarea id="topic"></textarea>
+
+      <button type="submit" class="submit-btn" id="submitBtn">신청</button>
+    </form>
+
+    <div class="message" id="message"></div>
+
+    <h2>내 신청 내역</h2>
+    <ul class="list" id="myList"></ul>
+    <div class="message" id="listMessage"></div>
+
+    <a class="back" href="index.html">← 홈으로</a>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    const TIMES = ['10:00', '11:00', '14:00', '15:00']; // 하루 상담 시간 4개
+    const KST_OFFSET = 9 * 60 * 60 * 1000;             // 한국 시간 = UTC + 9시간
+
+    const form = document.getElementById('bookingForm');
+    const calTitle = document.getElementById('calTitle');
+    const calGrid = document.getElementById('calGrid');
+    const prevMonthBtn = document.getElementById('prevMonth');
+    const nextMonthBtn = document.getElementById('nextMonth');
+    const slotsBox = document.getElementById('slots');
+    const slotHint = document.getElementById('slotHint');
+    const nameInput = document.getElementById('name');
+    const topicInput = document.getElementById('topic');
+    const submitBtn = document.getElementById('submitBtn');
+    const message = document.getElementById('message');
+    const myList = document.getElementById('myList');
+    const listMessage = document.getElementById('listMessage');
+
+    let currentSession = null;
+    let viewMonth = null;       // 달력에 보이는 달 'YYYY-MM'
+    let selectedDate = null;    // 고른 날짜 'YYYY-MM-DD'
+    let selectedTime = null;    // 고른 시간 ('10:00' 등)
+    let bookedByDate = new Map(); // 보이는 달의 승인된 시간: 'YYYY-MM-DD' → Set(getTime 숫자)
+    let myBookings = [];        // 내 신청 내역 (달력의 "내신청" 표시에 씀)
+    let monthLoaded = false;    // 보이는 달의 승인된 시간을 다 불러왔는지
+    let submitting = false;     // 저장 중이면 true → 그동안 다시 눌러도 무시
+    let monthLoadNo = 0;        // 달을 빠르게 넘길 때, 늦게 도착한 이전 달 결과를 버리기 위한 번호
+
+    // ───── 날짜·시간 도우미 (모두 한국 시간 기준) ─────
+
+    // 한국 시간 기준 오늘 날짜 'YYYY-MM-DD'
+    function todayKST() {
+      return new Date(Date.now() + KST_OFFSET).toISOString().slice(0, 10);
+    }
+
+    // 날짜('2026-12-03') + 시간('10:00') → 한국 시간 그 시각의 Date
+    function kstDate(dateStr, timeStr) {
+      return new Date(dateStr + 'T' + timeStr + ':00+09:00');
+    }
+
+    // 저장된 slot 값 → 한국 시간 날짜 'YYYY-MM-DD'
+    function kstDateOf(value) {
+      return new Date(new Date(value).getTime() + KST_OFFSET).toISOString().slice(0, 10);
+    }
+
+    // 달 더하거나 빼기: '2026-12' + 1 → '2027-01'
+    function addMonths(ym, n) {
+      const d = new Date(ym + '-01T00:00:00Z');
+      d.setUTCMonth(d.getUTCMonth() + n);
+      return d.toISOString().slice(0, 7);
+    }
+
+    // 그 달의 날짜 수
+    function daysInMonth(ym) {
+      const d = new Date(addMonths(ym, 1) + '-01T00:00:00Z');
+      d.setUTCDate(0);
+      return d.getUTCDate();
+    }
+
+    // 화면 표시: 2026.12.03 (목) 10:00  — 보는 사람 컴퓨터 시간대와 상관없이 한국 시간으로
+    function formatSlot(value) {
+      const d = new Date(new Date(value).getTime() + KST_OFFSET);
+      const pad = (n) => String(n).padStart(2, '0');
+      const week = ['일', '월', '화', '수', '목', '금', '토'][d.getUTCDay()];
+      return d.getUTCFullYear() + '.' + pad(d.getUTCMonth() + 1) + '.' + pad(d.getUTCDate()) +
+        ' (' + week + ') ' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes());
+    }
+
+    // ───── 메시지 ─────
+
+    function showMessage(text, type) {
+      message.textContent = text;
+      message.className = 'message' + (type ? ' ' + type : '');
+    }
+
+    // Supabase 오류를 사람이 읽기 쉬운 문구로
+    function friendlyError(error) {
+      const text = (error && error.message) || '오류가 발생했습니다';
+      if (text.toLowerCase().includes('row-level security')) {
+        return '지난 시간이거나 신청할 수 없는 시간입니다';
+      }
+      return text;
+    }
+
+    function clearInvalid() {
+      nameInput.classList.remove('invalid');
+      topicInput.classList.remove('invalid');
+    }
+
+    // ───── 한 달 달력 ─────
+
+    function renderCalendar() {
+      const [y, m] = viewMonth.split('-');
+      calTitle.textContent = y + '년 ' + Number(m) + '월';
+      const today = todayKST();
+      prevMonthBtn.disabled = viewMonth <= today.slice(0, 7); // 이번 달보다 앞으로는 못 감
+
+      // 내가 신청한 날짜들 (거절된 신청은 빼고)
+      const myDates = new Set(
+        myBookings
+          .filter((row) => statusInfo(row.status).cls !== 'rejected')
+          .map((row) => kstDateOf(row.slot))
+      );
+
+      calGrid.innerHTML = '';
+      ['일', '월', '화', '수', '목', '금', '토'].forEach((w, i) => {
+        const el = document.createElement('div');
+        el.className = 'cal-week' + (i === 0 ? ' sun' : i === 6 ? ' sat' : '');
+        el.textContent = w;
+        calGrid.appendChild(el);
+      });
+
+      // 1일이 무슨 요일인지만큼 빈칸
+      const firstWeekday = new Date(viewMonth + '-01T00:00:00Z').getUTCDay();
+      for (let i = 0; i < firstWeekday; i++) {
+        const blank = document.createElement('div');
+        blank.className = 'cal-blank';
+        calGrid.appendChild(blank);
+      }
+
+      const total = daysInMonth(viewMonth);
+      for (let day = 1; day <= total; day++) {
+        const dateStr = viewMonth + '-' + String(day).padStart(2, '0');
+        const weekday = (firstWeekday + day - 1) % 7;
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'cal-day' + (weekday === 0 ? ' sun' : weekday === 6 ? ' sat' : '');
+        if (dateStr === today) btn.classList.add('today');
+        if (dateStr === selectedDate) btn.classList.add('selected');
+        btn.disabled = isPastDay(dateStr); // 지난 날짜(오늘도 마지막 상담 시간이 지났으면)는 못 누름
+
+        const num = document.createElement('span');
+        num.className = 'num';
+        num.textContent = day;
+        btn.appendChild(num);
+
+        // 예약N: 그날 승인된 시간 개수
+        const bookedCount = (bookedByDate.get(dateStr) || new Set()).size;
+        if (bookedCount > 0) {
+          const tag = document.createElement('span');
+          tag.className = 'tag booked';
+          tag.textContent = '예약' + bookedCount;
+          btn.appendChild(tag);
+        }
+        // 내신청: 내가 그날 신청한 것이 있음
+        if (myDates.has(dateStr)) {
+          const tag = document.createElement('span');
+          tag.className = 'tag mine';
+          tag.textContent = '내신청';
+          btn.appendChild(tag);
+        }
+
+        btn.addEventListener('click', () => selectDate(dateStr));
+        calGrid.appendChild(btn);
+      }
+    }
+
+    // 보이는 달의 승인된 시간을 booked_slots에서 한 번에 가져오기
+    async function loadMonth() {
+      const myLoad = ++monthLoadNo;
+      monthLoaded = false;
+      bookedByDate = new Map();
+      renderCalendar();
+      renderSlots();
+
+      // 그 달(한국 시간 1일 0시 ~ 다음 달 1일 0시)의 승인된 시간
+      const { data, error } = await supabaseClient
+        .from('booked_slots')
+        .select('slot')
+        .gte('slot', kstDate(viewMonth + '-01', '00:00').toISOString())
+        .lt('slot', kstDate(addMonths(viewMonth, 1) + '-01', '00:00').toISOString());
+
+      if (myLoad !== monthLoadNo) return; // 그 사이 달이 바뀜 → 이 결과는 버림
+
+      if (error) {
+        showMessage(friendlyError(error), 'error');
+        slotHint.textContent = '';
+        return;
+      }
+
+      // 문자열 모양(+00:00 / Z 등)이 달라도 비교되도록 숫자(getTime)로 바꿔 둠
+      for (const row of data || []) {
+        const dateStr = kstDateOf(row.slot);
+        if (!bookedByDate.has(dateStr)) bookedByDate.set(dateStr, new Set());
+        bookedByDate.get(dateStr).add(new Date(row.slot).getTime());
+      }
+      monthLoaded = true;
+      renderCalendar();
+      renderSlots();
+    }
+
+    // 지난 날: 오늘 이전 날짜, 또는 그날의 마지막 상담 시간(15:00)까지 이미 지난 날
+    function isPastDay(dateStr) {
+      if (dateStr < todayKST()) return true;
+      return kstDate(dateStr, TIMES[TIMES.length - 1]).getTime() <= Date.now();
+    }
+
+    function selectDate(dateStr) {
+      if (isPastDay(dateStr)) return;
+      if (selectedDate !== dateStr) selectedTime = null;
+      selectedDate = dateStr;
+      showMessage('');
+      renderCalendar();
+      renderSlots();
+    }
+
+    function changeMonth(n) {
+      const next = addMonths(viewMonth, n);
+      if (next < todayKST().slice(0, 7)) return;
+      viewMonth = next;
+      loadMonth();
+    }
+
+    // ───── 상담 시간 버튼 ─────
+
+    function renderSlots() {
+      slotsBox.innerHTML = '';
+      // 고른 날짜가 지금 보이는 달에 있고, 그 달을 다 불러왔을 때만 누를 수 있음
+      const usable = selectedDate && selectedDate.startsWith(viewMonth) && monthLoaded;
+      const booked = (selectedDate && bookedByDate.get(selectedDate)) || new Set();
+      const now = Date.now();
+
+      if (!selectedDate) slotHint.textContent = '날짜를 먼저 골라주세요';
+      else if (!selectedDate.startsWith(viewMonth)) slotHint.textContent = '달력에서 날짜를 다시 골라주세요';
+      else if (!monthLoaded) slotHint.textContent = '불러오는 중…';
+      else slotHint.textContent = formatSlot(kstDate(selectedDate, '00:00')).slice(0, 15) + ' 상담 시간';
+
+      for (const time of TIMES) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'slot-btn';
+        btn.textContent = time;
+
+        if (!usable) {
+          btn.disabled = true;
+        } else {
+          const at = kstDate(selectedDate, time).getTime();
+          if (booked.has(at)) {
+            btn.disabled = true;
+            const tag = document.createElement('small');
+            tag.textContent = '예약됨';
+            btn.appendChild(tag);
+          } else if (at <= now) {
+            btn.disabled = true; // 이미 지난 시간
+            const tag = document.createElement('small');
+            tag.textContent = '지남';
+            btn.appendChild(tag);
+          }
+        }
+
+        // 고를 수 없게 된 시간이 선택돼 있었다면 선택 해제
+        if (btn.disabled && usable && selectedTime === time) selectedTime = null;
+        if (selectedTime === time && !btn.disabled) btn.classList.add('selected');
+
+        btn.addEventListener('click', () => {
+          selectedTime = time;
+          slotsBox.querySelectorAll('.slot-btn').forEach((b) => b.classList.remove('selected'));
+          btn.classList.add('selected');
+          showMessage('');
+        });
+        slotsBox.appendChild(btn);
+      }
+    }
+
+    // ───── 내 신청 내역 ─────
+
+    // status 값이 영어든 한글이든 대기/승인/거절로 맞춤
+    function statusInfo(status) {
+      const s = String(status || '').toLowerCase();
+      if (s === 'approved' || s === '승인') return { text: '승인', cls: 'approved' };
+      if (s === 'rejected' || s === '거절') return { text: '거절', cls: 'rejected' };
+      return { text: '대기', cls: 'pending' };
+    }
+
+    async function fetchMyBookings() {
+      return supabaseClient
+        .from('bookings')
+        .select('id, name, topic, slot, status')
+        .eq('user_id', currentSession.user.id)
+        .order('slot', { ascending: true }); // 시간순
+    }
+
+    async function loadMyBookings() {
+      const { data, error } = await fetchMyBookings();
+      myList.innerHTML = '';
+      listMessage.textContent = '';
+      listMessage.className = 'message';
+
+      if (error) {
+        listMessage.textContent = friendlyError(error);
+        listMessage.className = 'message error';
+        return;
+      }
+      myBookings = data || [];
+      renderCalendar(); // "내신청" 표시 갱신
+
+      if (myBookings.length === 0) {
+        const li = document.createElement('li');
+        li.className = 'empty';
+        li.textContent = '신청 내역이 없습니다';
+        myList.appendChild(li);
+        return;
+      }
+
+      for (const row of myBookings) {
+        const li = document.createElement('li');
+
+        const info = document.createElement('div');
+        info.className = 'info';
+        const when = document.createElement('div');
+        when.className = 'when';
+        when.textContent = formatSlot(row.slot);
+        const topic = document.createElement('div');
+        topic.className = 'topic';
+        topic.textContent = row.topic || '';
+        info.append(when, topic);
+
+        const st = statusInfo(row.status);
+        const badge = document.createElement('span');
+        badge.className = 'badge ' + st.cls;
+        badge.textContent = st.text;
+
+        li.append(info, badge);
+
+        // "취소" 버튼은 대기 중인 신청에만
+        if (st.cls === 'pending') {
+          const cancelBtn = document.createElement('button');
+          cancelBtn.type = 'button';
+          cancelBtn.className = 'cancel-btn';
+          cancelBtn.textContent = '취소';
+          cancelBtn.addEventListener('click', () => cancelBooking(row, cancelBtn));
+          li.appendChild(cancelBtn);
+        }
+
+        myList.appendChild(li);
+      }
+    }
+
+    async function cancelBooking(row, btn) {
+      if (!confirm(formatSlot(row.slot) + ' 신청을 취소할까요?')) return;
+      btn.disabled = true;
+
+      // 대기 중인 내 신청만 지움 (그 사이 승인됐다면 지워지지 않음)
+      const { data, error } = await supabaseClient
+        .from('bookings')
+        .delete()
+        .eq('id', row.id)
+        .eq('user_id', currentSession.user.id)
+        .select('id');
+
+      if (error) {
+        btn.disabled = false;
+        showMessage(friendlyError(error), 'error');
+        return;
+      }
+      if (!data || data.length === 0) {
+        showMessage('취소할 수 없는 신청입니다', 'error');
+      } else {
+        showMessage('신청을 취소했습니다', 'success');
+      }
+      await Promise.all([loadMyBookings(), loadMonth()]);
+    }
+
+    // ───── 신청 ─────
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (submitting || !currentSession) return;
+
+      const name = nameInput.value.trim();
+      const topic = topicInput.value.trim();
+
+      clearInvalid();
+      if (!selectedDate || isPastDay(selectedDate)) {
+        showMessage('달력에서 날짜를 골라주세요', 'error');
+        return;
+      }
+      if (!selectedTime) {
+        showMessage('상담 시간을 골라주세요', 'error');
+        return;
+      }
+      if (!name || !topic) {
+        if (!name) nameInput.classList.add('invalid');
+        if (!topic) topicInput.classList.add('invalid');
+        showMessage('이름과 상담 주제를 입력해주세요', 'error');
+        (!name ? nameInput : topicInput).focus();
+        return;
+      }
+
+      const slotDate = kstDate(selectedDate, selectedTime);
+      if (slotDate.getTime() <= Date.now()) {
+        showMessage('지난 시간이거나 신청할 수 없는 시간입니다', 'error');
+        renderSlots();
+        return;
+      }
+      const slot = slotDate.toISOString();
+
+      submitting = true;
+      submitBtn.disabled = true;
+      showMessage('');
+
+      try {
+        // 저장 전에 내 신청 내역을 새로 가져와 같은 시간이 있는지 확인
+        const { data: mine, error: mineError } = await fetchMyBookings();
+        if (mineError) {
+          showMessage(friendlyError(mineError), 'error');
+          return;
+        }
+        const target = slotDate.getTime();
+        if ((mine || []).some((row) => new Date(row.slot).getTime() === target)) {
+          showMessage('이미 같은 시간에 신청했습니다', 'error');
+          return;
+        }
+
+        // name, topic, slot만 저장 (user_id·status는 데이터베이스 기본값에 맡김)
+        const { error } = await supabaseClient
+          .from('bookings')
+          .insert({ name, topic, slot });
+
+        if (error) {
+          showMessage(friendlyError(error), 'error');
+          return;
+        }
+
+        showMessage(formatSlot(slot) + ' 상담을 신청했습니다', 'success');
+        topicInput.value = '';
+        selectedTime = null;
+        await Promise.all([loadMyBookings(), loadMonth()]);
+      } finally {
+        submitting = false;
+        submitBtn.disabled = false;
+      }
+    });
+
+    prevMonthBtn.addEventListener('click', () => changeMonth(-1));
+    nextMonthBtn.addEventListener('click', () => changeMonth(1));
+    for (const el of [nameInput, topicInput]) {
+      el.addEventListener('input', () => {
+        clearInvalid();
+        showMessage('');
+      });
+    }
+
+    // ───── 시작: 로그인 확인 → 화면 준비 → 달력·내 신청 내역 ─────
+    (async () => {
+      const { data: sessionData } = await supabaseClient.auth.getSession();
+      if (!sessionData.session) {
+        location.replace('login.html');
+        return;
+      }
+      currentSession = sessionData.session;
+
+      // 처음에는 이번 달(한국 시간)을 보여줌
+      viewMonth = todayKST().slice(0, 7);
+      // 이름 칸은 회원가입 때 받은 이름으로 미리 채워둠 (고칠 수 있음)
+      nameInput.value = getAuthorName(currentSession) || '';
+
+      await Promise.all([loadMyBookings(), loadMonth()]);
+      document.getElementById('content-area').style.visibility = 'visible';
+    })();
+
+    // 보는 중에 로그아웃하면 로그인 화면으로
+    supabaseClient.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') location.replace('login.html');
+    });
+  </script>
+</body>
+</html>

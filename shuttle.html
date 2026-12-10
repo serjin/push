@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>셔틀버스</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="common.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      background: var(--bg);
+      font-family: system-ui, -apple-system, "Malgun Gothic", sans-serif;
+      padding: 16px;
+    }
+    .wrap { width: 100%; max-width: 900px; }
+    h1 { margin: 8px 0 20px; font-size: 22px; text-align: center; }
+    .hidden { display: none !important; }
+
+    /* 기사님 / 승객 화면 고르기 */
+    .tabs { display: flex; gap: 8px; justify-content: center; margin-bottom: 16px; }
+    .tab {
+      padding: 8px 18px;
+      border: 1px solid var(--line-strong);
+      border-radius: 999px;
+      background: var(--box);
+      color: var(--text-2);
+      font-size: 15px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .tab:hover { border-color: var(--accent); color: var(--accent-text); }
+    .tab.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+    .card {
+      background: var(--box);
+      border-radius: 12px;
+      padding: 16px 20px;
+      margin-bottom: 16px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.06);
+    }
+
+    /* 연결 상태·마지막 위치 시간 */
+    .info { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 14px; color: var(--text-2); }
+    .conn { font-weight: bold; color: var(--muted); }
+    .conn.ok { color: var(--success); }
+    .conn.error { color: var(--danger); }
+
+    /* 기사님 버튼 */
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; }
+    .btn {
+      padding: 8px 16px;
+      border: none;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 14px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .btn:hover:not(:disabled) { background: var(--accent-hover); }
+    .btn:disabled { background: var(--accent-disabled); cursor: default; }
+    .btn.on { box-shadow: 0 0 0 3px var(--accent-soft-3); }
+    .btn.secondary { background: var(--box); color: var(--text-2); border: 1px solid var(--line-strong); }
+    .btn.secondary:hover:not(:disabled) { border-color: var(--danger); color: var(--danger); }
+    .btn.secondary:disabled { color: var(--faint); }
+    .msg { margin-top: 10px; font-size: 13px; color: var(--muted); }
+    .msg:empty { display: none; }
+    .msg.error { color: var(--danger); }
+
+    /* 지도: z-index 0으로 묶어서 지도 부품이 고정 헤더 위로 올라오지 않게 함 */
+    #map {
+      position: relative; z-index: 0;
+      height: 400px;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.06);
+    }
+    .bus-icon {
+      font-size: 28px; line-height: 32px; text-align: center;
+      filter: drop-shadow(0 2px 2px rgba(0,0,0,0.4));
+    }
+    .stop-label {
+      font-weight: bold;
+    }
+
+    .back { display: block; margin: 24px 0 8px; text-align: center; color: var(--accent-text); text-decoration: none; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <!-- 셔틀버스 위치 공유: 표(테이블)에 저장하지 않고 Realtime Broadcast로만 주고받음 -->
+  <div class="wrap">
+    <h1>셔틀버스</h1>
+
+    <div class="tabs" role="group" aria-label="화면 고르기">
+      <button type="button" class="tab" id="driverTab" aria-pressed="false">기사님 화면</button>
+      <button type="button" class="tab active" id="riderTab" aria-pressed="true">승객 화면</button>
+    </div>
+
+    <div class="card">
+      <div class="info">
+        <span>연결: <span class="conn" id="connState">연결 중입니다</span></span>
+        <span>마지막 위치 받은 시간: <strong id="lastTime">아직 없음</strong></span>
+      </div>
+    </div>
+
+    <!-- 기사님 화면에서만 보임 -->
+    <div class="card hidden" id="driverPanel">
+      <div class="controls">
+        <button type="button" class="btn" id="gpsBtn" disabled>내 실제 위치 보내기</button>
+        <button type="button" class="btn" id="demoBtn" disabled>노선 따라 시험 운행</button>
+        <button type="button" class="btn secondary" id="stopBtn" disabled>멈추기</button>
+      </div>
+      <div class="msg" id="driverMsg" aria-live="polite"></div>
+    </div>
+
+    <div id="map"></div>
+    <a class="back" href="index.html">← 홈으로</a>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    const driverTab = document.getElementById('driverTab');
+    const riderTab = document.getElementById('riderTab');
+    const driverPanel = document.getElementById('driverPanel');
+    const connState = document.getElementById('connState');
+    const lastTime = document.getElementById('lastTime');
+    const gpsBtn = document.getElementById('gpsBtn');
+    const demoBtn = document.getElementById('demoBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const driverMsg = document.getElementById('driverMsg');
+
+    // ───── 정류장 ─────
+    const STOPS = [
+      { name: '강남역', lat: 37.4979, lng: 127.0276 },
+      { name: '역삼역', lat: 37.5007, lng: 127.0365 },
+      { name: '선릉역', lat: 37.5045, lng: 127.0490 },
+      { name: '삼성역', lat: 37.5088, lng: 127.0631 },
+    ];
+
+    // ───── 지도 ─────
+    const map = L.map('map');
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap',
+      maxZoom: 19,
+    }).addTo(map);
+
+    const routeLatLngs = STOPS.map((s) => [s.lat, s.lng]);
+    const routeLine = L.polyline(routeLatLngs, { color: '#1e3a5f', weight: 5, opacity: 0.7 }).addTo(map);
+
+    // 정류장: 동그라미 마커 + 이름 (이름은 항상 보임)
+    for (const s of STOPS) {
+      L.circleMarker([s.lat, s.lng], {
+        radius: 8, color: '#1e3a5f', weight: 3, fillColor: '#fff', fillOpacity: 1,
+      })
+        .bindTooltip(s.name, { permanent: true, direction: 'top', offset: [0, -8], className: 'stop-label' })
+        .addTo(map);
+    }
+    map.fitBounds(routeLine.getBounds(), { padding: [40, 40] });
+
+    // 🚌 버스 마커 (첫 위치를 받으면 지도에 올림)
+    const busIcon = L.divIcon({ html: '🚌', className: 'bus-icon', iconSize: [32, 32], iconAnchor: [16, 16] });
+    let busMarker = null;
+
+    function moveBus(lat, lng) {
+      if (!busMarker) {
+        busMarker = L.marker([lat, lng], { icon: busIcon, zIndexOffset: 1000, keyboard: false }).addTo(map);
+      } else {
+        busMarker.setLatLng([lat, lng]);
+      }
+      // 버스가 지도 밖으로 나가면 따라감
+      if (!map.getBounds().contains([lat, lng])) map.panTo([lat, lng]);
+      lastTime.textContent = new Date().toLocaleTimeString('ko-KR');
+    }
+
+    // ───── 화면 고르기 ─────
+    function setMode(mode) {
+      const driver = mode === 'driver';
+      driverTab.classList.toggle('active', driver);
+      riderTab.classList.toggle('active', !driver);
+      driverTab.setAttribute('aria-pressed', driver ? 'true' : 'false');
+      riderTab.setAttribute('aria-pressed', driver ? 'false' : 'true');
+      driverPanel.classList.toggle('hidden', !driver);
+      if (!driver) stopSending(); // 승객 화면으로 바꾸면 보내기도 멈춤
+      map.invalidateSize();       // 위 칸 높이가 바뀌어도 지도가 제대로 그려지게
+    }
+    driverTab.addEventListener('click', () => setMode('driver'));
+    riderTab.addEventListener('click', () => setMode('rider'));
+
+    // ───── Realtime Broadcast 채널 ─────
+    let connected = false;
+    const channel = supabaseClient.channel('shuttle');
+
+    channel.on('broadcast', { event: 'pos' }, ({ payload }) => {
+      const lat = Number(payload && payload.lat);
+      const lng = Number(payload && payload.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return; // 이상한 값은 무시
+      moveBus(lat, lng);
+    });
+
+    channel.subscribe((status) => {
+      connected = status === 'SUBSCRIBED';
+      if (connected) {
+        connState.textContent = '연결됨';
+        connState.className = 'conn ok';
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        connState.textContent = '연결 실패 (다시 연결하는 중)';
+        connState.className = 'conn error';
+      } else if (status === 'CLOSED') {
+        connState.textContent = '연결이 끊어졌습니다';
+        connState.className = 'conn error';
+      } else {
+        connState.textContent = '연결 중입니다';
+        connState.className = 'conn';
+      }
+      if (!connected) stopSending();
+      renderButtons();
+    });
+
+    window.addEventListener('pagehide', () => supabaseClient.removeChannel(channel));
+
+    // 위치 보내기 + 내 화면의 버스도 같이 옮김
+    async function sendPos(lat, lng) {
+      if (!connected) return;
+      moveBus(lat, lng);
+      const result = await channel.send({
+        type: 'broadcast',
+        event: 'pos',
+        payload: { lat, lng, at: new Date().toISOString() },
+      });
+      if (result !== 'ok') setDriverMsg('위치를 보내지 못했습니다 (' + result + ')', true);
+    }
+
+    // ───── 기사님 버튼 ─────
+    let sending = null;   // null | 'gps' | 'demo'
+    let watchId = null;   // 실제 위치 감시 번호
+    let demoTimer = null; // 시험 운행 타이머
+
+    function setDriverMsg(text, isError) {
+      driverMsg.textContent = text;
+      driverMsg.className = 'msg' + (isError ? ' error' : '');
+    }
+
+    function renderButtons() {
+      gpsBtn.disabled = !connected;
+      demoBtn.disabled = !connected;
+      stopBtn.disabled = !sending;
+      gpsBtn.classList.toggle('on', sending === 'gps');
+      demoBtn.classList.toggle('on', sending === 'demo');
+      if (!connected) setDriverMsg('연결 중입니다');
+      else if (driverMsg.textContent === '연결 중입니다') setDriverMsg('');
+    }
+
+    function stopSending() {
+      if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+      if (demoTimer !== null) clearInterval(demoTimer);
+      watchId = null;
+      demoTimer = null;
+      sending = null;
+      renderButtons();
+    }
+
+    // 내 실제 위치: 위치가 바뀔 때마다 보냄
+    gpsBtn.addEventListener('click', () => {
+      if (!connected) return;
+      if (!('geolocation' in navigator)) {
+        setDriverMsg('이 브라우저는 위치 기능을 쓸 수 없습니다', true);
+        return;
+      }
+      stopSending();
+      sending = 'gps';
+      renderButtons();
+      setDriverMsg('내 위치를 찾는 중... (위치 권한을 허용해 주세요)');
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          setDriverMsg('내 실제 위치를 보내는 중');
+          sendPos(pos.coords.latitude, pos.coords.longitude);
+        },
+        (err) => {
+          const text = err.code === err.PERMISSION_DENIED ? '위치 권한이 거부되었습니다'
+            : err.code === err.TIMEOUT ? '위치를 찾는 데 시간이 너무 걸립니다'
+            : '위치를 알 수 없습니다';
+          stopSending();
+          setDriverMsg(text, true);
+        },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
+      );
+    });
+
+    // 시험 운행: 정류장 사이를 10칸씩 나눈 점들 (마지막 정류장 포함)
+    function demoPoints() {
+      const points = [];
+      for (let i = 0; i < STOPS.length - 1; i++) {
+        const a = STOPS[i];
+        const b = STOPS[i + 1];
+        for (let k = 0; k < 10; k++) {
+          const t = k / 10;
+          points.push({ lat: a.lat + (b.lat - a.lat) * t, lng: a.lng + (b.lng - a.lng) * t });
+        }
+      }
+      const last = STOPS[STOPS.length - 1];
+      points.push({ lat: last.lat, lng: last.lng });
+      return points;
+    }
+
+    demoBtn.addEventListener('click', () => {
+      if (!connected) return;
+      stopSending();
+      sending = 'demo';
+      renderButtons();
+      setDriverMsg('노선을 따라 시험 운행 중 (1초마다 보냄, 끝나면 처음부터)');
+      const points = demoPoints();
+      let n = 0;
+      const tick = () => {
+        const p = points[n];
+        sendPos(p.lat, p.lng);
+        n = (n + 1) % points.length; // 끝나면 처음부터
+      };
+      tick();
+      demoTimer = setInterval(tick, 1000);
+    });
+
+    stopBtn.addEventListener('click', () => {
+      stopSending();
+      setDriverMsg('멈췄습니다');
+    });
+
+    renderButtons();
+  </script>
+</body>
+</html>

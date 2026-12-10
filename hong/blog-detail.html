@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blog | 홍길동 포트폴리오</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header class="header" id="header">
+  <div class="wrap bar">
+    <h1><a class="logo" href="index.html">HONG GILDONG</a></h1>
+    <nav class="menu">
+      <h2 class="blind">주 메뉴 영역</h2>
+      <ul>
+        <li><a href="index.html#about">About</a></li>
+        <li><a href="index.html#skills">Skills</a></li>
+        <li><a href="index.html#portfolio">Portfolio</a></li>
+        <li><a href="blog.html">Blog</a></li>
+        <li><a href="index.html#board">Board</a></li>
+        <li><a href="index.html#contact">Contact</a></li>
+      </ul>
+    </nav>
+    <a class="header-btn" href="index.html#contact">작업 문의하기 →</a>
+    <button class="menu-btn" type="button" aria-label="메뉴 열기" onclick="toggleMenu()">
+      <span></span>
+      <span></span>
+      <span></span>
+    </button>
+  </div>
+</header>
+
+<main>
+<section class="blog-page">
+  <div class="wrap">
+    <span class="no">05</span>
+    <h2 class="title">Blog</h2>
+    <p class="list-status" id="listStatus">불러오는 중...</p>
+    <article class="blog-detail" id="blogDetail" hidden>
+      <span class="post-date" id="postDate"></span>
+      <h3 class="detail-title" id="postTitle"></h3>
+      <img class="detail-img" id="postImg" alt="" hidden>
+      <div class="detail-content" id="postContent"></div>
+      <nav class="post-nav">
+        <a class="prev disabled" id="prevLink" aria-disabled="true">
+          <span class="nav-label">← 이전 글</span>
+          <span class="nav-title" id="prevTitle">이전 글이 없습니다</span>
+        </a>
+        <a class="next disabled" id="nextLink" aria-disabled="true">
+          <span class="nav-label">다음 글 →</span>
+          <span class="nav-title" id="nextTitle">다음 글이 없습니다</span>
+        </a>
+      </nav>
+    </article>
+    <div class="detail-actions">
+      <a class="btn-line" href="blog.html">← 목록으로</a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="footer">
+  <div class="wrap foot-grid">
+    <div>
+      <p style="margin:0;font-weight:800">HONG GILDONG</p>
+      <small>© 2026 Hong Gildong. All rights reserved.</small>
+    </div>
+    <div class="foot-menu">
+      <a href="index.html#about">About</a>
+      <a href="index.html#skills">Skills</a>
+      <a href="index.html#portfolio">Portfolio</a>
+      <a href="blog.html">Blog</a>
+      <a href="index.html#board">Board</a>
+      <a href="index.html#contact">Contact</a>
+    </div>
+    <a class="round" href="#">↑</a>
+  </div>
+</footer>
+
+
+<script src="https://cdn.jsdelivr.net/npm/swiper@11.1.14/swiper-bundle.min.js"></script>
+<script src="js/script.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+// Supabase 연결 (공개용 키만 사용)
+var supabaseClient = supabase.createClient('https://bzupxkmthuqjvcvbcfrq.supabase.co', 'sb_publishable_P5MQw_kaPBX3A3xDFZHdDg_AGnYlmh-');
+
+var listStatus = document.getElementById('listStatus');
+
+function showStatus(text) {
+  listStatus.textContent = text;
+  listStatus.className = 'list-status error';
+}
+
+// 날짜 표시: 2026. 10. 15
+function formatDate(value) {
+  if (!value) return '';
+  var d = new Date(value);
+  var pad = function (n) { return String(n).padStart(2, '0'); };
+  return d.getFullYear() + '. ' + pad(d.getMonth() + 1) + '. ' + pad(d.getDate());
+}
+
+(async function () {
+  var id = new URLSearchParams(location.search).get('id');
+  if (!id) {
+    showStatus('잘못된 주소입니다.');
+    return;
+  }
+
+  var result = await supabaseClient
+    .from('blog')
+    .select('id, title, content, image_url, created_at')
+    .eq('id', id)
+    .maybeSingle();
+
+  if (result.error) {
+    showStatus(result.error.message);
+    return;
+  }
+  if (!result.data) {
+    showStatus('글을 찾을 수 없습니다.');
+    return;
+  }
+
+  var post = result.data;
+  document.getElementById('postDate').textContent = formatDate(post.created_at);
+  document.getElementById('postTitle').textContent = post.title;
+  document.getElementById('postContent').textContent = post.content || '';
+  document.title = post.title + ' | Blog';
+
+  // 사진이 있는 글만 사진 표시 (깨지면 숨김)
+  if (post.image_url) {
+    var img = document.getElementById('postImg');
+    img.onerror = function () { img.hidden = true; };
+    img.src = post.image_url;
+    img.hidden = false;
+  }
+
+  listStatus.hidden = true;
+  document.getElementById('blogDetail').hidden = false;
+
+  loadNeighbors(post.id);
+})();
+
+// 이전 글(id가 바로 작은 글) / 다음 글(id가 바로 큰 글)
+async function loadNeighbors(id) {
+  var results = await Promise.all([
+    supabaseClient.from('blog').select('id, title')
+      .lt('id', id).order('id', { ascending: false }).limit(1).maybeSingle(),
+    supabaseClient.from('blog').select('id, title')
+      .gt('id', id).order('id', { ascending: true }).limit(1).maybeSingle()
+  ]);
+  setNavLink('prevLink', 'prevTitle', results[0].data);
+  setNavLink('nextLink', 'nextTitle', results[1].data);
+}
+
+function setNavLink(linkId, titleId, post) {
+  if (!post) return; // 없으면 흐린(눌러도 안 되는) 상태 유지
+  var link = document.getElementById(linkId);
+  link.href = 'blog-detail.html?id=' + encodeURIComponent(post.id);
+  link.classList.remove('disabled');
+  link.removeAttribute('aria-disabled');
+  document.getElementById(titleId).textContent = post.title;
+}
+</script>
+</body>
+</html>

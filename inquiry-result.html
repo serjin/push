@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>문의 접수 완료</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="common.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg);
+      font-family: system-ui, -apple-system, "Malgun Gothic", sans-serif;
+      padding: 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 480px;
+      background: var(--box);
+      border-radius: 12px;
+      padding: 32px 28px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+      text-align: center;
+    }
+    h1 { margin: 0 0 20px; font-size: 22px; }
+    .result { margin: 0 0 8px; font-size: 16px; color: var(--text); line-height: 1.6; }
+    .receipt { font-weight: bold; color: var(--accent-text); }
+    .sub { margin: 0 0 24px; font-size: 14px; color: var(--muted); }
+    .links { display: flex; flex-direction: column; gap: 10px; }
+    .links a { color: var(--accent-text); text-decoration: none; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>문의 접수 완료</h1>
+    <p class="result" id="result"></p>
+    <p class="sub" id="sub">연락처로 답변드리겠습니다.</p>
+    <div class="links">
+      <a href="inquiry.html">다시 문의하기</a>
+      <a href="index.html">← 홈으로</a>
+    </div>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    // inquiry.html이 저장 성공 후 sessionStorage에 넣어 둔 이름·접수번호를 꺼내서 표시
+    const resultEl = document.getElementById('result');
+    let saved = null;
+    try {
+      saved = JSON.parse(sessionStorage.getItem('inquiryResult'));
+    } catch (e) {
+      saved = null;
+    }
+
+    if (saved && saved.name && saved.receiptNo) {
+      // 예) 홍길동님, 문의가 접수되었습니다. 접수번호: Q-20261127-4821
+      resultEl.append(saved.name + '님, 문의가 접수되었습니다. 접수번호: ');
+      const receipt = document.createElement('span');
+      receipt.className = 'receipt';
+      receipt.textContent = saved.receiptNo;
+      resultEl.appendChild(receipt);
+    } else {
+      // 제출하지 않고 주소로 바로 들어온 경우
+      resultEl.textContent = '접수 정보가 없습니다.';
+      document.getElementById('sub').textContent = '문의하기 화면에서 문의를 제출해주세요.';
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>자유게시판 글 수정</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="common.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg);
+      font-family: system-ui, -apple-system, "Malgun Gothic", sans-serif;
+      padding: 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 480px;
+      background: var(--box);
+      border-radius: 12px;
+      padding: 32px 28px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+    }
+    h1 { margin: 0 0 24px; font-size: 22px; text-align: center; }
+    label { display: block; font-size: 14px; margin-bottom: 6px; color: var(--text-2); }
+    input, textarea {
+      width: 100%;
+      padding: 10px 12px;
+      margin-bottom: 16px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      font-size: 15px;
+      font-family: inherit;
+    }
+    textarea { min-height: 180px; resize: vertical; }
+    input:focus, textarea:focus { outline: none; border-color: var(--accent); }
+    input.invalid { border-color: var(--danger); }
+    button {
+      width: 100%;
+      padding: 12px;
+      border: none;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 16px;
+      cursor: pointer;
+    }
+    button:disabled { background: var(--accent-disabled); cursor: default; }
+    .message { margin-top: 16px; text-align: center; font-size: 15px; min-height: 20px; }
+    .message.error { color: var(--danger); }
+    .back { display: block; margin-top: 16px; text-align: center; color: var(--accent-text); text-decoration: none; font-size: 14px; }
+    .notice-check {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 16px;
+      font-size: 15px;
+      cursor: pointer;
+    }
+    .notice-check input { width: auto; margin: 0; cursor: pointer; }
+    .hidden { display: none; }
+    /* 권한 확인이 끝나기 전에는 화면을 숨김 */
+    #content-area { visibility: hidden; }
+  </style>
+</head>
+<body>
+  <div class="card" id="content-area">
+    <h1>글 수정</h1>
+
+    <form id="editForm">
+      <label for="title">제목</label>
+      <input type="text" id="title" maxlength="50">
+
+      <label for="content">내용</label>
+      <textarea id="content"></textarea>
+
+      <!-- 관리자에게만 보임 (처음엔 숨김) -->
+      <label class="notice-check hidden" id="noticeCheckRow">
+        <input type="checkbox" id="isNotice">
+        공지로 등록
+      </label>
+
+      <!-- 글쓴이/관리자 누구나 사용 가능 -->
+      <label class="notice-check">
+        <input type="checkbox" id="isSecret">
+        🔒 비밀글
+      </label>
+
+      <button type="submit" id="submitBtn">저장</button>
+    </form>
+
+    <div class="message" id="message"></div>
+    <a class="back" id="backLink" href="board.html">← 취소</a>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    const form = document.getElementById('editForm');
+    const titleInput = document.getElementById('title');
+    const contentInput = document.getElementById('content');
+    const submitBtn = document.getElementById('submitBtn');
+    const message = document.getElementById('message');
+
+    const postId = new URLSearchParams(location.search).get('id');
+    const noticeCheckRow = document.getElementById('noticeCheckRow');
+    const isNoticeInput = document.getElementById('isNotice');
+    const isSecretInput = document.getElementById('isSecret');
+
+    let ready = false; // 권한 확인 + 기존 글 불러오기가 끝났는지
+    let admin = false; // 관리자면 "공지로 등록" 체크박스 사용 가능
+
+    // 이 화면에 있으면 안 되는 경우 → 자유게시판 목록으로 돌려보냄
+    function kickOut() {
+      location.replace('board.html');
+    }
+
+    function showError(text) {
+      message.textContent = text;
+      message.className = 'message error';
+    }
+
+    function clearError() {
+      message.textContent = '';
+      message.className = 'message';
+      titleInput.classList.remove('invalid');
+    }
+
+    // 1) 로그인 확인 → 2) 글 가져오기 → 3) 글쓴이 본인 또는 관리자인지 확인 → 4) 입력칸 채우기
+    (async () => {
+      if (!postId) return kickOut();
+
+      const session = await getCurrentSession(); // common.js와 같은 방법, 못 읽으면 null
+      if (!session) return kickOut(); // 로그인 안 함
+
+      const { data, error } = await supabaseClient
+        .from('board')
+        .select('id, title, content, user_id, is_notice, is_secret')
+        .eq('id', postId)
+        .maybeSingle();
+
+      if (error || !data) return kickOut(); // 글이 없음
+      // 관리자 확인(admins 테이블): 들어올 수 있는지 + 체크박스를 보여줄지 둘 다에 사용
+      // 확인이 끝날 때까지 화면은 계속 숨겨져 있음
+      admin = await isAdmin(session);
+      // 글쓴이 본인도 아니고 관리자도 아니면 못 들어옴
+      if (data.user_id !== session.user.id && !admin) return kickOut();
+
+      titleInput.value = data.title || '';
+      contentInput.value = data.content || '';
+      // 관리자에게만 체크박스 표시, 현재 글의 공지 상태대로 체크
+      noticeCheckRow.classList.toggle('hidden', !admin);
+      isNoticeInput.checked = data.is_notice === true;
+      // 현재 글의 비밀글 상태대로 체크
+      isSecretInput.checked = data.is_secret === true;
+      document.getElementById('backLink').href = 'board-detail.html?id=' + encodeURIComponent(data.id);
+
+      ready = true;
+      document.getElementById('content-area').style.visibility = 'visible';
+    })();
+
+    // 수정 중에 로그아웃하면 바로 목록으로
+    supabaseClient.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') kickOut();
+    });
+
+    // 저장 오류 문구: 제목 길이 규칙(board_title_check)에 걸리면 알기 쉬운 문구로 바꿈
+    function saveErrorText(error) {
+      if ((error.message || '').includes('board_title_check')) {
+        titleInput.classList.add('invalid');
+        return '제목은 1~50자로 입력해주세요';
+      }
+      return error.message;
+    }
+
+    titleInput.addEventListener('input', clearError);
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!ready) return;
+
+      const title = titleInput.value.trim();
+      const content = contentInput.value.trim();
+
+      // 제목이 비어 있으면(공백만 있어도) 저장 막기
+      if (!title) {
+        showError('제목을 입력해주세요');
+        titleInput.classList.add('invalid');
+        titleInput.focus();
+        return;
+      }
+
+      submitBtn.disabled = true;
+      clearError();
+
+      // 수정 후 바뀐 행을 돌려받아서, 실제로 저장됐는지 확인
+      // (권한이 없으면 오류 없이 0개가 바뀌기 때문)
+      // 관리자일 때만 is_notice를 체크 상태대로 보냄
+      // 관리자가 아니면 is_notice를 아예 보내지 않음 (기존 값 그대로 유지)
+      // is_secret: 체크 상태대로 저장 (체크하면 true, 해제하면 false)
+      const changes = { title, content, is_secret: isSecretInput.checked };
+      if (admin) changes.is_notice = isNoticeInput.checked;
+
+      const { data, error } = await supabaseClient
+        .from('board')
+        .update(changes)
+        .eq('id', postId)
+        .select('id');
+
+      if (error) {
+        submitBtn.disabled = false;
+        showError(saveErrorText(error));
+        return;
+      }
+      if (!data || data.length === 0) {
+        submitBtn.disabled = false;
+        showError('권한이 없습니다');
+        return;
+      }
+
+      // 저장 완료 → 그 글의 상세 페이지로
+      // (replace: 뒤로가기 시 수정 화면으로 돌아오지 않도록)
+      location.replace('board-detail.html?id=' + encodeURIComponent(postId));
+    });
+  </script>
+</body>
+</html>

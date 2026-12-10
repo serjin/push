@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>갤러리</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="common.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      background: var(--bg);
+      font-family: system-ui, -apple-system, "Malgun Gothic", sans-serif;
+      padding: 16px;
+    }
+    .wrap { width: 100%; max-width: 1000px; }
+    h1 { margin: 8px 0 20px; font-size: 22px; text-align: center; }
+
+    .status { text-align: center; color: var(--muted); margin: 24px 0; }
+    .status.error { color: var(--danger); }
+    .hidden { display: none !important; }
+
+    /* ───── 업로드 폼 (로그인한 사람만) ───── */
+    .upload {
+      background: var(--box);
+      border-radius: 12px;
+      padding: 16px 20px;
+      margin-bottom: 20px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.06);
+    }
+    .upload h2 { margin: 0 0 12px; font-size: 16px; }
+    .upload-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .upload input[type="file"] { flex: 1 1 220px; font-size: 14px; color: var(--text-2); }
+    .upload input[type="text"] {
+      flex: 2 1 240px;
+      padding: 8px 10px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      font-size: 14px;
+      font-family: inherit;
+    }
+    .upload input[type="text"]:focus { outline: none; border-color: var(--accent); }
+    .upload input#albumInput { flex: 1 1 140px; }
+
+    /* ───── 앨범 버튼 ("전체", "여행 12" …) ───── */
+    .albums { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+    .albums:empty { display: none; }
+    .album-btn {
+      padding: 6px 12px;
+      border: 1px solid var(--line-strong);
+      border-radius: 999px;
+      background: var(--box);
+      color: var(--text-2);
+      font-size: 14px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .album-btn:hover { border-color: var(--accent); color: var(--accent-text); }
+    .album-btn .count { margin-left: 4px; color: var(--muted); font-size: 12px; }
+    .album-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .album-btn.active .count { color: rgba(255,255,255,0.8); }
+    .msg { margin-top: 10px; font-size: 13px; color: var(--muted); }
+    .msg:empty { display: none; }
+    .msg.error { color: var(--danger); }
+    .msg.success { color: var(--success); }
+
+    .btn {
+      padding: 8px 16px;
+      border: none;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 14px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .btn:hover:not(:disabled) { background: var(--accent-hover); }
+    .btn:disabled { background: var(--accent-disabled); cursor: default; }
+
+    /* ───── 사진 바둑판: PC 한 줄에 4장, 모바일 2장 ───── */
+    .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    @media (max-width: 640px) {
+      .grid { grid-template-columns: repeat(2, 1fr); gap: 6px; }
+    }
+    .cell { position: relative; aspect-ratio: 1 / 1; border-radius: 8px; overflow: hidden; background: var(--box-soft); }
+    .thumb {
+      display: block; width: 100%; height: 100%;
+      padding: 0; border: none; background: none; cursor: zoom-in;
+    }
+    .thumb img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform 0.2s; }
+    .thumb:hover img { transform: scale(1.04); }
+    .thumb:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+    .del-btn {
+      position: absolute; top: 6px; right: 6px;
+      padding: 4px 8px; border: none; border-radius: 6px;
+      background: rgba(0,0,0,0.6); color: #fff;
+      font-size: 12px; font-family: inherit; cursor: pointer;
+    }
+    .del-btn:hover:not(:disabled) { background: var(--danger-bg); }
+    .del-btn:disabled { opacity: 0.6; cursor: default; }
+
+    /* ───── 크게 보기 (화면 전체를 어둡게 덮음) ───── */
+    .lightbox {
+      position: fixed; inset: 0; z-index: 300; /* 헤더(100)·댓글 알림(200)보다 위 */
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 56px 64px 24px;
+      background: rgba(0,0,0,0.88);
+    }
+    .lightbox[hidden] { display: none; }
+    .lightbox img { max-width: 100%; max-height: calc(100vh - 140px); object-fit: contain; border-radius: 4px; }
+    .lightbox .lb-caption { margin-top: 12px; color: #e5e7eb; font-size: 15px; text-align: center; word-break: break-word; }
+    .lightbox .lb-count { margin-top: 4px; color: #9ca3af; font-size: 13px; }
+    .lb-btn {
+      position: absolute;
+      border: none; border-radius: 50%;
+      width: 44px; height: 44px;
+      background: rgba(255,255,255,0.12); color: #fff;
+      font-size: 22px; line-height: 1; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .lb-btn:hover { background: rgba(255,255,255,0.25); }
+    .lb-btn[hidden] { display: none; }
+    .lb-close { top: 12px; right: 12px; }
+    .lb-prev { left: 12px; top: 50%; transform: translateY(-50%); }
+    .lb-next { right: 12px; top: 50%; transform: translateY(-50%); }
+    @media (max-width: 640px) {
+      .lightbox { padding: 56px 8px 24px; }
+      .lb-prev, .lb-next { top: auto; bottom: 16px; transform: none; }
+    }
+
+    .back { display: block; margin: 24px 0 8px; text-align: center; color: var(--accent-text); text-decoration: none; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <!-- 누구나 볼 수 있는 화면 (올리기는 로그인한 사람만) -->
+  <div class="wrap">
+    <h1>갤러리</h1>
+
+    <form class="upload hidden" id="uploadForm">
+      <h2>사진 올리기</h2>
+      <div class="upload-row">
+        <input type="file" id="fileInput" multiple accept="image/*" aria-label="사진 파일">
+        <input type="text" id="captionInput" maxlength="200" placeholder="설명 한 줄 (선택)" aria-label="설명">
+        <input type="text" id="albumInput" list="albumList" maxlength="50" placeholder="앨범 (비우면 일상)" aria-label="앨범">
+        <datalist id="albumList"></datalist>
+        <button type="submit" class="btn" id="uploadBtn">올리기</button>
+      </div>
+      <div class="msg" id="uploadMsg" aria-live="polite"></div>
+    </form>
+
+    <div class="albums" id="albums" role="group" aria-label="앨범"></div>
+    <p class="status" id="status">불러오는 중...</p>
+    <div class="grid" id="grid"></div>
+    <a class="back" href="index.html">← 홈으로</a>
+  </div>
+
+  <!-- 크게 보기 -->
+  <div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="사진 크게 보기">
+    <button type="button" class="lb-btn lb-close" id="lbClose" aria-label="닫기">✕</button>
+    <button type="button" class="lb-btn lb-prev" id="lbPrev" aria-label="이전 사진">‹</button>
+    <button type="button" class="lb-btn lb-next" id="lbNext" aria-label="다음 사진">›</button>
+    <img id="lbImg" alt="">
+    <div class="lb-caption" id="lbCaption"></div>
+    <div class="lb-count" id="lbCount"></div>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    const statusEl = document.getElementById('status');
+    const grid = document.getElementById('grid');
+    const uploadForm = document.getElementById('uploadForm');
+    const fileInput = document.getElementById('fileInput');
+    const captionInput = document.getElementById('captionInput');
+    const uploadBtn = document.getElementById('uploadBtn');
+    const uploadMsg = document.getElementById('uploadMsg');
+    const albumInput = document.getElementById('albumInput');
+    const albumList = document.getElementById('albumList');
+    const albumsEl = document.getElementById('albums');
+
+    const DEFAULT_ALBUM = '일상';
+
+    let currentSession = null;
+    let photos = [];      // 최신순 사진 목록
+    let visible = [];     // 지금 고른 앨범의 사진만 (바둑판·크게 보기에 씀)
+    let selectedAlbum = null; // null이면 "전체"
+    let loadNo = 0;       // 늦게 도착한 이전 불러오기 결과를 버리기 위한 번호
+    let currentUserId;    // 마지막으로 화면을 그린 사람
+    let uploading = false;
+
+    function showStatus(text, isError) {
+      statusEl.textContent = text;
+      statusEl.classList.toggle('error', !!isError);
+      statusEl.classList.toggle('hidden', !text);
+    }
+
+    function setUploadMsg(text, type) {
+      uploadMsg.textContent = text;
+      uploadMsg.className = 'msg' + (type ? ' ' + type : '');
+    }
+
+    // http/https 주소만 이미지로 씀
+    function safeUrl(url) {
+      try {
+        const u = new URL(url, location.href);
+        return (u.protocol === 'http:' || u.protocol === 'https:') ? u.href : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    // 파일 이름의 한글·공백·특수문자 → _ (영문·숫자·_만 남김, 확장자는 유지)
+    // 예: "my 사진 1.JPG" → "my_1.JPG", "제주여행.png" → "photo.png" (이름이 모두 지워지면 photo)
+    function safeFileName(name) {
+      const dot = name.lastIndexOf('.');
+      let base = dot > 0 ? name.slice(0, dot) : name;
+      let ext = dot > 0 ? name.slice(dot + 1) : '';
+      base = base.replace(/[^A-Za-z0-9]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
+      ext = ext.replace(/[^A-Za-z0-9]/g, '');
+      if (!base) base = 'photo';
+      return ext ? base + '.' + ext : base;
+    }
+
+    // ───── 불러오기 (누구나) ─────
+    async function loadPhotos() {
+      const myLoad = ++loadNo;
+      const { data, error } = await supabaseClient
+        .from('photos')
+        .select('id, created_at, image_url, caption, user_id, album')
+        .order('created_at', { ascending: false });
+
+      if (myLoad !== loadNo) return;
+      if (error) {
+        photos = [];
+        visible = [];
+        grid.innerHTML = '';
+        albumsEl.innerHTML = '';
+        showStatus(error.message, true);
+        return;
+      }
+      photos = (data || []).filter((p) => safeUrl(p.image_url));
+      closeLightbox(); // 목록이 바뀌면 열려 있던 크게 보기는 닫음
+      render();
+    }
+
+    // 사진의 앨범 이름 (비어 있으면 "일상")
+    function albumOf(p) {
+      return String(p.album || '').trim() || DEFAULT_ALBUM;
+    }
+
+    // 앨범 이름 → 사진 수 (이름순)
+    function albumCounts() {
+      const counts = new Map();
+      for (const p of photos) {
+        const a = albumOf(p);
+        counts.set(a, (counts.get(a) || 0) + 1);
+      }
+      return [...counts.entries()].sort((x, y) => x[0].localeCompare(y[0], 'ko'));
+    }
+
+    // "전체" + 앨범 버튼, 업로드 폼의 앨범 목록(datalist)
+    function renderAlbums(counts) {
+      albumsEl.innerHTML = '';
+      albumList.innerHTML = '';
+      for (const [name] of counts) {
+        const opt = document.createElement('option');
+        opt.value = name;
+        albumList.appendChild(opt);
+      }
+      if (photos.length === 0) return;
+
+      const makeBtn = (label, count, album) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'album-btn' + (album === selectedAlbum ? ' active' : '');
+        btn.setAttribute('aria-pressed', album === selectedAlbum ? 'true' : 'false');
+        btn.textContent = label;
+        const c = document.createElement('span');
+        c.className = 'count';
+        c.textContent = count;
+        btn.appendChild(c);
+        btn.addEventListener('click', () => {
+          selectedAlbum = album;
+          render();
+        });
+        albumsEl.appendChild(btn);
+      };
+      makeBtn('전체', photos.length, null);
+      for (const [name, count] of counts) makeBtn(name, count, name);
+    }
+
+    // ───── 화면 그리기 ─────
+    function render() {
+      uploadForm.classList.toggle('hidden', !currentSession);
+      grid.innerHTML = '';
+
+      const counts = albumCounts();
+      // 고른 앨범의 사진이 모두 지워졌으면 "전체"로 돌아감
+      if (selectedAlbum !== null && !counts.some(([name]) => name === selectedAlbum)) {
+        selectedAlbum = null;
+      }
+      renderAlbums(counts);
+      visible = selectedAlbum === null ? photos : photos.filter((p) => albumOf(p) === selectedAlbum);
+
+      if (photos.length === 0) {
+        showStatus('아직 올라온 사진이 없습니다.');
+        return;
+      }
+      showStatus('');
+      const myId = currentSession ? currentSession.user.id : null;
+
+      visible.forEach((p, i) => {
+        const cell = document.createElement('div');
+        cell.className = 'cell';
+
+        const thumb = document.createElement('button');
+        thumb.type = 'button';
+        thumb.className = 'thumb';
+        thumb.setAttribute('aria-label', (p.caption || '사진') + ' 크게 보기');
+        const img = document.createElement('img');
+        img.src = safeUrl(p.image_url);
+        img.alt = p.caption || '';
+        img.loading = 'lazy';
+        thumb.appendChild(img);
+        thumb.addEventListener('click', () => openLightbox(i));
+        cell.appendChild(thumb);
+
+        // 내가 올린 사진에만 삭제 버튼 (화면 표시용, 실제 권한은 데이터베이스 규칙이 정함)
+        if (myId && p.user_id === myId) {
+          const del = document.createElement('button');
+          del.type = 'button';
+          del.className = 'del-btn';
+          del.textContent = '삭제';
+          del.addEventListener('click', () => deletePhoto(p, del));
+          cell.appendChild(del);
+        }
+        grid.appendChild(cell);
+      });
+    }
+
+    // ───── 올리기 전에 크기 줄이기 ─────
+    const MAX_SIDE = 1600; // 긴 쪽 최대 크기(px)
+
+    // 파일 → img로 불러오기
+    function loadImage(file) {
+      return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('사진을 읽을 수 없습니다')); };
+        img.src = url;
+      });
+    }
+
+    // 긴 쪽이 1600px보다 크면 1600px로 줄이고, JPG(품질 0.8)로 만들어 돌려줌
+    async function resizeToJpeg(file) {
+      const img = await loadImage(file);
+      const w0 = img.naturalWidth;
+      const h0 = img.naturalHeight;
+      const scale = Math.min(1, MAX_SIDE / Math.max(w0, h0)); // 작으면 그대로(1)
+      const w = Math.max(1, Math.round(w0 * scale));
+      const h = Math.max(1, Math.round(h0 * scale));
+
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff';          // 투명한 부분이 검게 나오지 않게 먼저 흰색으로 칠함
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+
+      return new Promise((resolve, reject) => {
+        canvas.toBlob((blob) => {
+          if (blob) resolve(blob);
+          else reject(new Error('JPG로 바꾸지 못했습니다'));
+        }, 'image/jpeg', 0.8);
+      });
+    }
+
+    // 바이트 → "3.2MB"
+    function formatMB(bytes) {
+      const mb = bytes / 1024 / 1024;
+      return (mb < 0.1 ? mb.toFixed(2) : mb.toFixed(1)) + 'MB';
+    }
+
+    // 안전한 파일 이름의 확장자를 .jpg로 바꿈
+    function jpgFileName(name) {
+      const safe = safeFileName(name);
+      const dot = safe.lastIndexOf('.');
+      return (dot > 0 ? safe.slice(0, dot) : safe) + '.jpg';
+    }
+
+    // ───── 올리기 ─────
+    uploadForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (uploading) return;
+
+      const session = currentSession;
+      if (!session) {
+        setUploadMsg('로그인 후 올릴 수 있습니다', 'error');
+        return;
+      }
+      const files = Array.from(fileInput.files || []);
+      if (files.length === 0) {
+        setUploadMsg('사진을 골라주세요', 'error');
+        return;
+      }
+      const notImages = files.filter((f) => !f.type.startsWith('image/'));
+      if (notImages.length) {
+        setUploadMsg('사진 파일만 올릴 수 있습니다: ' + notImages.map((f) => f.name).join(', '), 'error');
+        return;
+      }
+
+      const caption = captionInput.value.trim();
+      const album = albumInput.value.trim() || DEFAULT_ALBUM; // 비워 두면 "일상"
+      const userId = session.user.id;
+      const total = files.length;
+      const failed = []; // { name, message }
+
+      uploading = true;
+      uploadBtn.disabled = true;
+      fileInput.disabled = true;
+      captionInput.disabled = true;
+      albumInput.disabled = true;
+
+      try {
+        for (let i = 0; i < total; i++) {
+          const file = files[i];
+          setUploadMsg(total + '장 중 ' + (i + 1) + '장 줄이는 중...');
+
+          // 크기 줄이기 (긴 쪽 1600px, JPG 0.8)
+          let jpeg;
+          try {
+            jpeg = await resizeToJpeg(file);
+          } catch (err) {
+            failed.push({ name: file.name, message: err.message });
+            continue;
+          }
+          setUploadMsg(
+            total + '장 중 ' + (i + 1) + '장 올리는 중... (' +
+            (i + 1) + '/' + total + ' · ' + formatMB(file.size) + ' → ' + formatMB(jpeg.size) + ')'
+          );
+
+          // 경로: 내 user_id/현재시간_파일이름.jpg
+          const path = userId + '/' + Date.now() + '_' + jpgFileName(file.name);
+
+          const { error: upError } = await supabaseClient.storage
+            .from('gallery')
+            .upload(path, jpeg, { contentType: 'image/jpeg' });
+          if (upError) {
+            failed.push({ name: file.name, message: upError.message });
+            continue;
+          }
+
+          const imageUrl = supabaseClient.storage.from('gallery').getPublicUrl(path).data.publicUrl;
+
+          // user_id는 보내지 않음 (데이터베이스 기본값으로 채워짐)
+          const { error: insError } = await supabaseClient
+            .from('photos')
+            .insert({ image_url: imageUrl, caption, album });
+          if (insError) {
+            failed.push({ name: file.name, message: insError.message });
+            // 목록에 저장 못 한 파일은 저장소에서도 지움 (실패해도 무시)
+            await supabaseClient.storage.from('gallery').remove([path]).catch(() => {});
+          }
+        }
+      } finally {
+        uploading = false;
+        uploadBtn.disabled = false;
+        fileInput.disabled = false;
+        captionInput.disabled = false;
+        albumInput.disabled = false;
+      }
+
+      if (failed.length === 0) {
+        setUploadMsg(total + '장을 모두 올렸습니다', 'success');
+        uploadForm.reset();
+      } else {
+        const ok = total - failed.length;
+        setUploadMsg(
+          total + '장 중 ' + ok + '장 성공, ' + failed.length + '장 실패 — ' +
+          failed.map((f) => f.name + ': ' + f.message).join(' / '),
+          'error'
+        );
+      }
+      await loadPhotos();
+    });
+
+    // ───── 삭제 ─────
+    async function deletePhoto(p, btn) {
+      if (!confirm('이 사진을 삭제할까요?')) return;
+
+      // image_url에서 "/gallery/" 뒤 부분 = 버킷 안 경로 (주소용으로 바뀐 글자는 되돌림)
+      const url = String(p.image_url || '').split('?')[0];
+      const at = url.indexOf('/gallery/');
+      if (at === -1) {
+        alert('사진 파일 경로를 찾을 수 없습니다');
+        return;
+      }
+      let path;
+      try {
+        path = decodeURIComponent(url.slice(at + '/gallery/'.length));
+      } catch (e) {
+        alert('사진 파일 경로를 찾을 수 없습니다');
+        return;
+      }
+
+      btn.disabled = true;
+
+      // 1) Storage에서 사진 파일 먼저 지우기 (권한이 없으면 오류 없이 빈 배열)
+      const { data: removed, error: removeError } = await supabaseClient.storage
+        .from('gallery')
+        .remove([path]);
+      if (removeError) {
+        btn.disabled = false;
+        alert(removeError.message);
+        return;
+      }
+      if (!removed || removed.length === 0) {
+        btn.disabled = false;
+        alert('사진 파일을 지울 권한이 없습니다');
+        return;
+      }
+
+      // 2) photos에서 그 줄 지우기
+      // 지워진 줄을 돌려받아서 실제로 지워졌는지 확인 (권한이 없으면 오류 없이 0줄)
+      const { data, error } = await supabaseClient
+        .from('photos')
+        .delete()
+        .eq('id', p.id)
+        .select('id');
+
+      if (error) {
+        btn.disabled = false;
+        alert(error.message);
+        return;
+      }
+      if (!data || data.length === 0) {
+        btn.disabled = false;
+        alert('권한이 없습니다');
+        return;
+      }
+      await loadPhotos();
+    }
+
+    // ───── 크게 보기 ─────
+    const lightbox = document.getElementById('lightbox');
+    const lbImg = document.getElementById('lbImg');
+    const lbCaption = document.getElementById('lbCaption');
+    const lbCount = document.getElementById('lbCount');
+    const lbPrev = document.getElementById('lbPrev');
+    const lbNext = document.getElementById('lbNext');
+    const lbClose = document.getElementById('lbClose');
+    let lbIndex = -1;
+    let lastFocus = null;
+
+    function showLightboxPhoto() {
+      const p = visible[lbIndex]; // 지금 고른 앨범 안에서만
+      lbImg.src = safeUrl(p.image_url);
+      lbImg.alt = p.caption || '';
+      lbCaption.textContent = p.caption || '';
+      lbCount.textContent = (lbIndex + 1) + ' / ' + visible.length;
+      lbPrev.hidden = lbNext.hidden = visible.length < 2;
+    }
+
+    function openLightbox(i) {
+      lbIndex = i;
+      lastFocus = document.activeElement;
+      showLightboxPhoto();
+      lightbox.hidden = false;
+      document.body.style.overflow = 'hidden'; // 뒤 화면 스크롤 막기
+      lbClose.focus();
+    }
+
+    function closeLightbox() {
+      if (lightbox.hidden) return;
+      lightbox.hidden = true;
+      lbIndex = -1;
+      lbImg.removeAttribute('src');
+      document.body.style.overflow = '';
+      if (lastFocus && document.body.contains(lastFocus)) lastFocus.focus();
+    }
+
+    // 끝에서 넘기면 처음으로(또는 마지막으로) 돌아감
+    function step(delta) {
+      if (lightbox.hidden || visible.length === 0) return;
+      lbIndex = (lbIndex + delta + visible.length) % visible.length;
+      showLightboxPhoto();
+    }
+
+    lbPrev.addEventListener('click', () => step(-1));
+    lbNext.addEventListener('click', () => step(1));
+    lbClose.addEventListener('click', closeLightbox);
+    // 배경(사진·버튼 바깥)을 누르면 닫힘
+    lightbox.addEventListener('click', (e) => {
+      if (e.target === lightbox) closeLightbox();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (lightbox.hidden) return;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+      else if (e.key === 'Escape') closeLightbox();
+    });
+
+    // ───── 시작 ─────
+    // 로그인 상태가 바뀌면 업로드 폼·삭제 버튼을 다시 그림
+    function setSession(session) {
+      const userId = session ? session.user.id : null;
+      currentSession = session;
+      if (userId === currentUserId) return; // 토큰 갱신 등으로 다시 불려도 사람이 같으면 그대로
+      currentUserId = userId;
+      loadPhotos();
+    }
+
+    supabaseClient.auth.getSession().then(({ data }) => setSession(data.session));
+    supabaseClient.auth.onAuthStateChange((_event, session) => setSession(session));
+  </script>
+</body>
+</html>

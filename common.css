@@ -1,0 +1,87 @@
+/* 모든 페이지 공통 색상
+   사용법: <head> 안에 <script src="theme.js"></script> 다음에 <link rel="stylesheet" href="common.css">
+   페이지의 색은 아래 변수만 씀 → 여기 값만 바꾸면 사이트 전체 색이 바뀜 */
+
+/* ───── 라이트 모드 (기본) ───── */
+:root {
+  color-scheme: light;
+
+  /* 바탕·박스·선 */
+  --bg: #f3f4f6;            /* 페이지 바탕, 옅은 회색 칸 */
+  --box: #fff;              /* 카드·입력칸 등 박스 */
+  --box-soft: #f9fafb;      /* 박스 안의 옅은 칸 */
+  --line: #e5e7eb;          /* 구분선 */
+  --line-strong: #d1d5db;   /* 입력칸 테두리 */
+
+  /* 글자 */
+  --text: #111827;          /* 본문 */
+  --text-2: #374151;        /* 조금 연한 본문 */
+  --muted: #6b7280;         /* 설명·날짜 */
+  --faint: #9ca3af;         /* 아주 연한 안내 */
+
+  /* 네이비 (사이트 대표색) */
+  --accent: #1e3a5f;        /* 버튼·테두리 */
+  --accent-hover: #152c4a;  /* 버튼에 마우스를 올렸을 때 */
+  --accent-strong: #14284a; /* 진한 강조 바탕 */
+  --accent-text: #1e3a5f;   /* 링크·강조 글자 */
+  --accent-disabled: #8b9bb4;
+  --accent-soft: #edf1f7;   /* 옅은 네이비 바탕 */
+  --accent-soft-2: #dde4ee;
+  --accent-soft-3: #c5d0df;
+
+  /* 상태 색 */
+  --danger: #dc2626;        /* 오류·삭제 글자와 테두리 */
+  --danger-bg: #dc2626;     /* 빨간 버튼 바탕 (흰 글자) */
+  --danger-soft: #fef2f2;
+  --success: #16a34a;
+  --success-strong: #15803d;
+  --success-soft: #dcfce7;
+  --success-soft-2: #f0fdf4;
+  --warn: #b45309;
+  --warn-soft: #fef3c7;
+}
+
+/* ───── 다크 모드: <html data-theme="dark"> ───── */
+[data-theme="dark"] {
+  color-scheme: dark; /* 입력칸·스크롤바 등 브라우저 기본 부품도 어둡게 */
+
+  --bg: #0f172a;
+  --box: #1e293b;
+  --box-soft: #172033;
+  --line: #334155;
+  --line-strong: #475569;
+
+  --text: #f1f5f9;
+  --text-2: #dbe2ea;
+  --muted: #a3afbf;
+  --faint: #8391a5;
+
+  --accent: #3d6aa8;        /* 어두운 바탕에서도 보이도록 밝힌 네이비 (흰 글자와 대비 충분) */
+  --accent-hover: #4b7bbd;
+  --accent-strong: #2f5486;
+  --accent-text: #9cc0f0;   /* 링크·강조 글자는 밝은 하늘색 */
+  --accent-disabled: #3a4a60;
+  --accent-soft: #1f2f47;
+  --accent-soft-2: #263a57;
+  --accent-soft-3: #33507a;
+
+  --danger: #f87171;
+  --danger-bg: #dc2626;
+  --danger-soft: #3b1e24;
+  --success: #4ade80;
+  --success-strong: #4ade80;
+  --success-soft: #14321f;
+  --success-soft-2: #122a1c;
+  --warn: #fbbf24;
+  --warn-soft: #3a2e10;
+}
+
+/* 페이지에서 글자색을 따로 정하지 않은 곳은 모드에 맞는 기본 글자색 */
+body { color: var(--text); }
+
+/* 다크 모드에서 페이지가 바탕색을 따로 정하지 않은 입력칸은 브라우저 기본 회색 대신 사이트 색으로
+   (:where는 우선순위가 0이라, 페이지가 정한 입력칸 색이 있으면 그쪽이 이김) */
+:where([data-theme="dark"]) :where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]), textarea, select) {
+  background-color: var(--box-soft);
+  color: var(--text);
+}

@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>공지사항 작성</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="common.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg);
+      font-family: system-ui, -apple-system, "Malgun Gothic", sans-serif;
+      padding: 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 480px;
+      background: var(--box);
+      border-radius: 12px;
+      padding: 32px 28px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+    }
+    h1 { margin: 0 0 24px; font-size: 22px; text-align: center; }
+    label { display: block; font-size: 14px; margin-bottom: 6px; color: var(--text-2); }
+    input, textarea, select {
+      width: 100%;
+      padding: 10px 12px;
+      margin-bottom: 16px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      font-size: 15px;
+      font-family: inherit;
+    }
+    textarea { min-height: 180px; resize: vertical; }
+    select { background: var(--box); cursor: pointer; }
+    input:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent); }
+    button {
+      width: 100%;
+      padding: 12px;
+      border: none;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 16px;
+      cursor: pointer;
+    }
+    button:disabled { background: var(--accent-disabled); cursor: default; }
+    .message { margin-top: 16px; text-align: center; font-size: 15px; min-height: 20px; }
+    .message.success { color: var(--success); font-weight: bold; }
+    .message.error { color: var(--danger); }
+    .message.info { color: var(--accent-text); }
+    .optional { color: var(--faint); font-size: 13px; }
+    input[type="file"] { padding: 8px; background: var(--box-soft); cursor: pointer; }
+    .back { display: block; margin-top: 16px; text-align: center; color: var(--accent-text); text-decoration: none; font-size: 14px; }
+    #content-area { visibility: hidden; }
+  </style>
+</head>
+<body>
+  <div class="card" id="content-area">
+    <h1>공지사항 작성</h1>
+
+    <form id="noticeForm">
+      <label for="category">분류</label>
+      <select id="category">
+        <option value="공지" selected>공지</option>
+        <option value="행사">행사</option>
+        <option value="안내">안내</option>
+      </select>
+
+      <label for="title">제목</label>
+      <input type="text" id="title" required>
+
+      <label for="content">내용</label>
+      <textarea id="content" required></textarea>
+
+      <label for="image">사진 첨부 <span class="optional">(선택, jpg·png)</span></label>
+      <input type="file" id="image" accept=".jpg,.jpeg,.png,image/jpeg,image/png">
+
+      <button type="submit" id="submitBtn">등록</button>
+    </form>
+
+    <div class="message" id="message"></div>
+    <a class="back" href="notice.html">← 공지사항으로</a>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    const form = document.getElementById('noticeForm');
+    const submitBtn = document.getElementById('submitBtn');
+    const message = document.getElementById('message');
+
+    let currentUser = null;
+
+    // 로그인 확인: 안 되어 있으면 바로 login.html로 이동
+    (async () => {
+      const { data } = await supabaseClient.auth.getSession();
+      if (!data.session) {
+        location.replace('login.html');
+        return;
+      }
+      currentUser = data.session.user;
+      document.getElementById('content-area').style.visibility = 'visible';
+    })();
+
+    function showMessage(text, isSuccess) {
+      message.textContent = text;
+      message.className = 'message ' + (isSuccess ? 'success' : 'error');
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!currentUser) return;
+
+      const title = document.getElementById('title').value.trim();
+      const content = document.getElementById('content').value.trim();
+      const category = document.getElementById('category').value;
+      const authorName = (currentUser.user_metadata && currentUser.user_metadata.name) || currentUser.email;
+
+      const imageFile = document.getElementById('image').files[0] || null;
+
+      // jpg, png만 허용
+      if (imageFile && !['image/jpeg', 'image/png'].includes(imageFile.type)) {
+        showMessage('jpg 또는 png 사진만 첨부할 수 있습니다.', false);
+        return;
+      }
+
+      submitBtn.disabled = true;
+      message.textContent = '';
+      message.className = 'message';
+
+      // 1) 사진이 있으면 Storage(notice-images)에 먼저 업로드
+      let imageUrl = null;
+      if (imageFile) {
+        message.textContent = '업로드 중...';
+        message.className = 'message info';
+
+        const ext = imageFile.type === 'image/png' ? 'png' : 'jpg';
+        const path = currentUser.id + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.' + ext;
+
+        const { error: uploadError } = await supabaseClient.storage
+          .from('notice-images')
+          .upload(path, imageFile, { contentType: imageFile.type });
+
+        if (uploadError) {
+          submitBtn.disabled = false;
+          showMessage(uploadError.message, false);
+          return;
+        }
+
+        imageUrl = supabaseClient.storage.from('notice-images').getPublicUrl(path).data.publicUrl;
+        message.textContent = '';
+        message.className = 'message';
+      }
+
+      // 2) 글 저장 (사진이 없으면 image_url은 null)
+      const { error } = await supabaseClient.from('notices').insert({
+        category,
+        title,
+        content,
+        author_name: authorName,
+        image_url: imageUrl
+      });
+
+      if (error) {
+        submitBtn.disabled = false;
+        showMessage(error.message, false);
+        return;
+      }
+
+      // 등록 성공 → 공지사항 목록으로 이동
+      // (replace: 뒤로가기 시 작성 화면으로 돌아오지 않도록)
+      location.replace('notice.html');
+    });
+  </script>
+</body>
+</html>

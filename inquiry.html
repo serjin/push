@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>문의하기</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="common.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg);
+      font-family: system-ui, -apple-system, "Malgun Gothic", sans-serif;
+      padding: 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 480px;
+      background: var(--box);
+      border-radius: 12px;
+      padding: 32px 28px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+    }
+    h1 { margin: 0 0 24px; font-size: 22px; text-align: center; }
+    label { display: block; font-size: 14px; margin-bottom: 6px; color: var(--text-2); }
+    input, textarea {
+      width: 100%;
+      padding: 10px 12px;
+      margin-bottom: 16px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      font-size: 15px;
+      font-family: inherit;
+    }
+    textarea { min-height: 160px; resize: vertical; }
+    input:focus, textarea:focus { outline: none; border-color: var(--accent); }
+    input.invalid, textarea.invalid { border-color: var(--danger); }
+    button {
+      width: 100%;
+      padding: 12px;
+      border: none;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 16px;
+      cursor: pointer;
+    }
+    button:disabled { background: var(--accent-disabled); cursor: default; }
+    .message { margin-top: 16px; text-align: center; font-size: 15px; min-height: 20px; }
+    .message.error { color: var(--danger); }
+    .message.success { color: var(--success); }
+    .back { display: block; margin-top: 16px; text-align: center; color: var(--accent-text); text-decoration: none; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <!-- 로그인 여부와 상관없이 누구나 볼 수 있는 화면 (로그인 확인 없음) -->
+  <div class="card">
+    <h1>문의하기</h1>
+
+    <form id="inquiryForm">
+      <label for="name">이름</label>
+      <input type="text" id="name" autocomplete="name">
+
+      <label for="contact">연락처</label>
+      <input type="text" id="contact" autocomplete="tel" placeholder="전화번호 또는 이메일">
+
+      <label for="content">문의 내용</label>
+      <textarea id="content"></textarea>
+
+      <button type="submit" id="submitBtn">제출</button>
+    </form>
+
+    <div class="message" id="message"></div>
+    <a class="back" href="index.html">← 홈으로</a>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    const form = document.getElementById('inquiryForm');
+    const nameInput = document.getElementById('name');
+    const contactInput = document.getElementById('contact');
+    const contentInput = document.getElementById('content');
+    const submitBtn = document.getElementById('submitBtn');
+    const message = document.getElementById('message');
+
+    let submitting = false; // 저장 중이면 true → 그동안 다시 눌러도 무시
+
+    // 접수번호 만들기: Q-오늘날짜(YYYYMMDD)-랜덤 숫자 4자리  예) Q-20261127-4821
+    // 날짜는 이 브라우저(사용자 컴퓨터)의 날짜 기준
+    function makeReceiptNo() {
+      const d = new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      const ymd = d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate());
+      const random = crypto.getRandomValues(new Uint32Array(1))[0] % 10000;
+      return 'Q-' + ymd + '-' + String(random).padStart(4, '0');
+    }
+
+    function showMessage(text, type) {
+      message.textContent = text;
+      message.className = 'message' + (type ? ' ' + type : '');
+    }
+
+    function clearInvalid() {
+      nameInput.classList.remove('invalid');
+      contentInput.classList.remove('invalid');
+    }
+
+    // 다시 입력하기 시작하면 안내 문구·빨간 테두리 지우기
+    for (const el of [nameInput, contactInput, contentInput]) {
+      el.addEventListener('input', () => {
+        clearInvalid();
+        showMessage('');
+      });
+    }
+
+    // 결과 페이지에서 뒤로가기로 돌아오면 브라우저가 이전 화면을 그대로 복원할 수 있음
+    // → 버튼이 잠긴 채로 남지 않도록 풀어줌
+    window.addEventListener('pageshow', (e) => {
+      if (e.persisted) {
+        submitting = false;
+        submitBtn.disabled = false;
+        showMessage('');
+      }
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (submitting) return; // 이미 저장 중 → 한 번만 저장되도록 무시
+
+      const name = nameInput.value.trim();
+      const contact = contactInput.value.trim();
+      const content = contentInput.value.trim();
+
+      // 이름이나 문의 내용 중 하나라도 비어 있으면(공백만 있어도) 제출 막기
+      clearInvalid();
+      if (!name || !content) {
+        if (!name) nameInput.classList.add('invalid');
+        if (!content) contentInput.classList.add('invalid');
+        showMessage('내용을 입력해주세요', 'error');
+        (!name ? nameInput : contentInput).focus();
+        return;
+      }
+
+      // 저장이 끝날 때까지 버튼 잠금
+      submitting = true;
+      submitBtn.disabled = true;
+      showMessage('');
+
+      const receiptNo = makeReceiptNo();
+
+      // .select()를 붙이지 않음: inquiries는 관리자만 읽을 수 있어서
+      // 결과를 돌려받으려고 하면 저장까지 실패함
+      const { error } = await supabaseClient
+        .from('inquiries')
+        .insert({ name, contact, message: content, receipt_no: receiptNo }); // 문의 내용 컬럼 이름은 message
+
+      if (error) {
+        submitting = false;
+        submitBtn.disabled = false;
+        showMessage(error.message, 'error');
+        return;
+      }
+
+      // 접수 완료 → 결과 페이지로 이동
+      // 이름·접수번호는 주소(URL)에 넣지 않고 이 탭의 sessionStorage로 넘김
+      // (주소에 넣으면 방문 기록에 이름이 남기 때문)
+      sessionStorage.setItem('inquiryResult', JSON.stringify({ name, receiptNo }));
+      form.reset();
+      location.href = 'inquiry-result.html';
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blog | 홍길동 포트폴리오</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header class="header" id="header">
+  <div class="wrap bar">
+    <h1><a class="logo" href="index.html">HONG GILDONG</a></h1>
+    <nav class="menu">
+      <h2 class="blind">주 메뉴 영역</h2>
+      <ul>
+        <li><a href="index.html#about">About</a></li>
+        <li><a href="index.html#skills">Skills</a></li>
+        <li><a href="index.html#portfolio">Portfolio</a></li>
+        <li><a href="blog.html">Blog</a></li>
+        <li><a href="index.html#board">Board</a></li>
+        <li><a href="index.html#contact">Contact</a></li>
+      </ul>
+    </nav>
+    <a class="header-btn" href="index.html#contact">작업 문의하기 →</a>
+    <button class="menu-btn" type="button" aria-label="메뉴 열기" onclick="toggleMenu()">
+      <span></span>
+      <span></span>
+      <span></span>
+    </button>
+  </div>
+</header>
+
+<main>
+<section class="blog-page">
+  <div class="wrap">
+    <div class="head-row">
+      <div>
+        <span class="no">05</span>
+        <h2 class="title">Blog</h2>
+        <p class="muted">디자인과 개발 관련 글을 정리했습니다.</p>
+      </div>
+      <!-- 로그인한 사람에게만 보임 -->
+      <a class="btn-write" id="writeBtn" href="blog-write.html" hidden>글쓰기 →</a>
+    </div>
+    <ul class="post-list" id="postList"></ul>
+    <p class="list-status" id="listStatus">불러오는 중...</p>
+    <button type="button" class="more-btn" id="moreBtn" hidden>더 보기</button>
+  </div>
+</section>
+</main>
+
+<footer class="footer">
+  <div class="wrap foot-grid">
+    <div>
+      <p style="margin:0;font-weight:800">HONG GILDONG</p>
+      <small>© 2026 Hong Gildong. All rights reserved.</small>
+    </div>
+    <div class="foot-menu">
+      <a href="index.html#about">About</a>
+      <a href="index.html#skills">Skills</a>
+      <a href="index.html#portfolio">Portfolio</a>
+      <a href="blog.html">Blog</a>
+      <a href="index.html#board">Board</a>
+      <a href="index.html#contact">Contact</a>
+    </div>
+    <a class="round" href="#">↑</a>
+  </div>
+</footer>
+
+
+<script src="https://cdn.jsdelivr.net/npm/swiper@11.1.14/swiper-bundle.min.js"></script>
+<script src="js/script.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+// Supabase 연결 (공개용 키만 사용)
+var supabaseClient = supabase.createClient('https://bzupxkmthuqjvcvbcfrq.supabase.co', 'sb_publishable_P5MQw_kaPBX3A3xDFZHdDg_AGnYlmh-');
+
+var writeBtn = document.getElementById('writeBtn');
+var postList = document.getElementById('postList');
+var listStatus = document.getElementById('listStatus');
+var moreBtn = document.getElementById('moreBtn');
+
+var PAGE_SIZE = 6;   // 한 번에 6개 (3열 x 2줄)
+var loadedCount = 0; // 지금까지 화면에 붙인 글 수
+var DEFAULT_IMG = 'img/visual.jpg'; // 사진이 없거나 깨졌을 때 보여줄 이미지
+
+// 로그인한 사람에게만 글쓰기 버튼 표시
+function applySession(session) {
+  writeBtn.hidden = !session;
+}
+supabaseClient.auth.getSession().then(function (res) { applySession(res.data.session); });
+supabaseClient.auth.onAuthStateChange(function (_event, session) { applySession(session); });
+
+// 날짜 표시: 2026. 10. 15
+function formatDate(value) {
+  if (!value) return '';
+  var d = new Date(value);
+  var pad = function (n) { return String(n).padStart(2, '0'); };
+  return d.getFullYear() + '. ' + pad(d.getMonth() + 1) + '. ' + pad(d.getDate());
+}
+
+// 글 목록 불러오기 (최신순, 6개보다 1개 더 받아서 다음 페이지가 있는지 확인)
+async function loadPosts() {
+  moreBtn.disabled = true;
+  moreBtn.textContent = '불러오는 중...';
+
+  var result = await supabaseClient
+    .from('blog')
+    .select('id, title, content, image_url, created_at')
+    .order('created_at', { ascending: false })
+    .range(loadedCount, loadedCount + PAGE_SIZE);
+
+  moreBtn.disabled = false;
+  moreBtn.textContent = '더 보기';
+
+  if (result.error) {
+    listStatus.textContent = result.error.message;
+    listStatus.className = 'list-status error';
+    listStatus.hidden = false;
+    return;
+  }
+
+  var data = result.data;
+  var hasMore = data.length > PAGE_SIZE;
+  var pageItems = data.slice(0, PAGE_SIZE);
+
+  if (loadedCount === 0 && pageItems.length === 0) {
+    listStatus.textContent = '등록된 글이 없습니다.';
+    listStatus.hidden = false;
+    return;
+  }
+
+  listStatus.hidden = true;
+  appendPosts(pageItems);
+  loadedCount += pageItems.length;
+  moreBtn.hidden = !hasMore;
+}
+
+// 카드 만들기 (기존 카드와 같은 구조: li.post-card > a > img + .post-body)
+function appendPosts(list) {
+  for (var i = 0; i < list.length; i++) {
+    var post = list[i];
+
+    var li = document.createElement('li');
+    li.className = 'post-card';
+
+    var a = document.createElement('a');
+    a.href = 'blog-detail.html?id=' + encodeURIComponent(post.id);
+
+    var img = document.createElement('img');
+    img.src = post.image_url || DEFAULT_IMG;
+    img.alt = '';
+    img.loading = 'lazy';
+    img.onerror = function () { this.onerror = null; this.src = DEFAULT_IMG; };
+
+    var body = document.createElement('div');
+    body.className = 'post-body';
+
+    var date = document.createElement('span');
+    date.className = 'post-date';
+    date.textContent = formatDate(post.created_at);
+
+    var title = document.createElement('h3');
+    title.className = 'post-title';
+    title.textContent = post.title;
+
+    var text = document.createElement('p');
+    text.className = 'post-text';
+    text.textContent = post.content || '';
+
+    body.append(date, title, text);
+    a.append(img, body);
+    li.appendChild(a);
+    postList.appendChild(li);
+  }
+}
+
+moreBtn.addEventListener('click', loadPosts);
+loadPosts();
+</script>
+</body>
+</html>

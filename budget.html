@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>가계부</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="common.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      background: var(--bg);
+      font-family: system-ui, -apple-system, "Malgun Gothic", sans-serif;
+      padding: 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 560px;
+      background: var(--box);
+      border-radius: 12px;
+      padding: 32px 28px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+    }
+    .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+    h1 { margin: 0; font-size: 22px; }
+    .month-input {
+      padding: 8px 10px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      font-size: 15px;
+      font-family: inherit;
+      color: var(--text);
+    }
+    .month-input:focus { outline: none; border-color: var(--accent); }
+
+    /* 합계: 수입 / 지출 / 잔액 */
+    .summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 24px; }
+    .sum-box { padding: 14px 12px; border-radius: 10px; background: var(--box-soft); text-align: center; }
+    .sum-box .label { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+    .sum-box .value {
+      font-size: 20px;
+      font-weight: bold;
+      font-variant-numeric: tabular-nums;
+      word-break: break-all;
+    }
+    .sum-box.balance { background: var(--accent-soft); }
+    .income  { color: var(--accent-text); } /* 수입 = 네이비 */
+    .expense { color: var(--danger); } /* 지출 = 빨강 */
+    .zero    { color: var(--text-2); }
+
+    /* 입력 폼 */
+    .add-form {
+      display: grid;
+      grid-template-columns: 1fr 140px;
+      gap: 8px;
+      padding: 16px;
+      margin-bottom: 8px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+    }
+    .add-form input[type="text"] {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      font-size: 15px;
+      font-family: inherit;
+    }
+    .add-form input:focus { outline: none; border-color: var(--accent); }
+    .add-form input.invalid { border-color: var(--danger); }
+    .amount-input { text-align: right; font-variant-numeric: tabular-nums; }
+    .form-row { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .types { display: flex; gap: 16px; font-size: 15px; }
+    .types label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+    .types input { width: 16px; height: 16px; margin: 0; cursor: pointer; }
+    .add-btn {
+      padding: 10px 22px;
+      border: none;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 15px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .add-btn:hover { background: var(--accent-hover); }
+    .add-btn:disabled { background: var(--accent-disabled); cursor: default; }
+    .message { margin: 0 0 16px; font-size: 14px; min-height: 20px; }
+    .message.error { color: var(--danger); }
+    .message.success { color: var(--success); }
+
+    /* 기록 목록 */
+    .list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+    .list li { display: flex; align-items: center; gap: 12px; padding: 12px 4px; border-bottom: 1px solid var(--line); }
+    .list .info { flex: 1; min-width: 0; }
+    .list .item { font-size: 15px; color: var(--text); word-break: break-word; }
+    .list .date { font-size: 12px; color: var(--faint); margin-top: 2px; }
+    .list .amount { flex-shrink: 0; font-size: 16px; font-weight: bold; font-variant-numeric: tabular-nums; }
+    .del-btn {
+      flex-shrink: 0;
+      padding: 4px 10px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--box);
+      color: var(--danger);
+      font-size: 13px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .del-btn:hover:not(:disabled) { border-color: var(--danger); background: var(--danger-soft); }
+    .del-btn:disabled { opacity: 0.5; cursor: default; }
+    .empty { padding: 20px 0; text-align: center; color: var(--faint); font-size: 14px; }
+    .empty.error { color: var(--danger); }
+
+    .back { display: block; margin-top: 24px; text-align: center; color: var(--accent-text); text-decoration: none; font-size: 14px; }
+    @media (max-width: 460px) {
+      .summary { grid-template-columns: 1fr; }
+      .add-form { grid-template-columns: 1fr; }
+    }
+    /* 로그인 확인이 끝나기 전에는 화면을 숨김 */
+    #content-area { visibility: hidden; }
+  </style>
+</head>
+<body>
+  <div class="card" id="content-area">
+    <div class="head">
+      <h1>가계부</h1>
+      <input type="month" class="month-input" id="monthInput" aria-label="월 선택">
+    </div>
+
+    <!-- 고른 달의 합계 -->
+    <div class="summary">
+      <div class="sum-box">
+        <div class="label">수입</div>
+        <div class="value income" id="incomeSum">0원</div>
+      </div>
+      <div class="sum-box">
+        <div class="label">지출</div>
+        <div class="value expense" id="expenseSum">0원</div>
+      </div>
+      <div class="sum-box balance">
+        <div class="label">잔액</div>
+        <div class="value zero" id="balance">0원</div>
+      </div>
+    </div>
+
+    <!-- 기록 추가 -->
+    <form class="add-form" id="addForm">
+      <input type="text" id="itemInput" placeholder="항목 (예: 점심값)" aria-label="항목 이름" autocomplete="off">
+      <input type="text" class="amount-input" id="amountInput" placeholder="금액" aria-label="금액" inputmode="numeric" autocomplete="off">
+      <div class="form-row">
+        <div class="types" role="radiogroup" aria-label="수입 또는 지출">
+          <label><input type="radio" name="type" value="수입"> 수입</label>
+          <label><input type="radio" name="type" value="지출" checked> 지출</label>
+        </div>
+        <button type="submit" class="add-btn" id="addBtn">추가</button>
+      </div>
+    </form>
+    <p class="message" id="message"></p>
+
+    <ul class="list" id="list"></ul>
+    <p class="empty" id="emptyMsg">불러오는 중...</p>
+
+    <a class="back" href="index.html">← 홈으로</a>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    const monthInput = document.getElementById('monthInput');
+    const incomeSumEl = document.getElementById('incomeSum');
+    const expenseSumEl = document.getElementById('expenseSum');
+    const balanceEl = document.getElementById('balance');
+    const addForm = document.getElementById('addForm');
+    const itemInput = document.getElementById('itemInput');
+    const amountInput = document.getElementById('amountInput');
+    const addBtn = document.getElementById('addBtn');
+    const message = document.getElementById('message');
+    const listEl = document.getElementById('list');
+    const emptyMsg = document.getElementById('emptyMsg');
+
+    let currentSession = null;
+    let records = [];      // 고른 달의 기록 (최신순)
+    let loaded = false;
+    let adding = false;    // 저장 중이면 true → 그동안 다시 눌러도 무시
+    let loadNo = 0;        // 달을 빠르게 바꿀 때, 늦게 도착한 이전 달 결과를 버리기 위한 번호
+
+    // ───── 도우미 ─────
+
+    const pad = (n) => String(n).padStart(2, '0');
+
+    // 이번 달 'YYYY-MM' (이 컴퓨터의 날짜 기준)
+    function thisMonth() {
+      const d = new Date();
+      return d.getFullYear() + '-' + pad(d.getMonth() + 1);
+    }
+
+    // 'YYYY-MM' → 그 달 1일 0시 ~ 다음 달 1일 0시 (이 컴퓨터의 시간대 기준)
+    function monthRange(ym) {
+      const [y, m] = ym.split('-').map(Number);
+      return { start: new Date(y, m - 1, 1), end: new Date(y, m, 1) };
+    }
+
+    // 12000 → '12,000원'
+    function won(n) {
+      return Math.abs(n).toLocaleString('ko-KR') + '원';
+    }
+
+    // 날짜 표시: 12.03 (목) 14:05
+    function formatDate(value) {
+      const d = new Date(value);
+      const week = ['일', '월', '화', '수', '목', '금', '토'][d.getDay()];
+      return pad(d.getMonth() + 1) + '.' + pad(d.getDate()) + ' (' + week + ') ' +
+        pad(d.getHours()) + ':' + pad(d.getMinutes());
+    }
+
+    function showMessage(text, type) {
+      message.textContent = text;
+      message.className = 'message' + (type ? ' ' + type : '');
+    }
+
+    // Supabase 오류를 사람이 읽기 쉬운 문구로
+    function friendlyError(error) {
+      const text = (error && error.message) || '';
+      if (text.includes('budget_amount_check')) return '금액은 0보다 커야 합니다';
+      return visibleErrorMessage(error) || '로그인이 필요합니다';
+    }
+
+    // ───── 합계 + 목록 그리기 ─────
+
+    function render() {
+      // 금액은 양수로 저장되어 있으므로: 수입은 더하고, 지출은 빼서 잔액 계산
+      let income = 0;
+      let expense = 0;
+      for (const r of records) {
+        if (r.type === '수입') income += Number(r.amount) || 0;
+        else if (r.type === '지출') expense += Number(r.amount) || 0;
+      }
+      const balance = income - expense;
+
+      incomeSumEl.textContent = (income > 0 ? '+' : '') + won(income);
+      expenseSumEl.textContent = (expense > 0 ? '-' : '') + won(expense);
+      balanceEl.textContent = (balance > 0 ? '+' : balance < 0 ? '-' : '') + won(balance);
+      balanceEl.className = 'value ' + (balance > 0 ? 'income' : balance < 0 ? 'expense' : 'zero');
+
+      if (!loaded) return;
+      listEl.innerHTML = '';
+      emptyMsg.classList.remove('error');
+      if (records.length === 0) {
+        emptyMsg.textContent = '이 달의 기록이 없습니다.';
+        emptyMsg.hidden = false;
+        return;
+      }
+      emptyMsg.hidden = true;
+
+      for (const r of records) {
+        const li = document.createElement('li');
+
+        const info = document.createElement('div');
+        info.className = 'info';
+        const item = document.createElement('div');
+        item.className = 'item';
+        item.textContent = r.item;
+        const date = document.createElement('div');
+        date.className = 'date';
+        date.textContent = formatDate(r.created_at);
+        info.append(item, date);
+
+        // 수입: 파란색 "+12,000원" / 지출: 빨간색 "-8,000원"
+        const isIncome = r.type === '수입';
+        const amount = document.createElement('span');
+        amount.className = 'amount ' + (isIncome ? 'income' : 'expense');
+        amount.textContent = (isIncome ? '+' : '-') + won(Number(r.amount) || 0);
+
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'del-btn';
+        del.textContent = '삭제';
+        del.disabled = !!r.deleting;
+        del.setAttribute('aria-label', '"' + r.item + '" 삭제');
+        del.addEventListener('click', () => deleteRecord(r));
+
+        li.append(info, amount, del);
+        listEl.appendChild(li);
+      }
+    }
+
+    // ───── 불러오기: 고른 달(created_at 기준)의 기록, 최신순 ─────
+
+    async function loadMonth() {
+      const myLoad = ++loadNo;
+      loaded = false;
+      records = [];
+      listEl.innerHTML = '';
+      emptyMsg.textContent = '불러오는 중...';
+      emptyMsg.classList.remove('error');
+      emptyMsg.hidden = false;
+      render();
+
+      if (!monthInput.value) {
+        emptyMsg.textContent = '월을 골라주세요';
+        return;
+      }
+      const { start, end } = monthRange(monthInput.value);
+
+      const { data, error } = await supabaseClient
+        .from('budget')
+        .select('id, item, amount, type, created_at')
+        .eq('user_id', currentSession.user.id) // 내 기록만
+        .gte('created_at', start.toISOString())
+        .lt('created_at', end.toISOString())
+        .order('created_at', { ascending: false });
+
+      if (myLoad !== loadNo) return; // 그 사이 달이 바뀜 → 이 결과는 버림
+
+      if (error) {
+        emptyMsg.textContent = friendlyError(error);
+        emptyMsg.classList.add('error');
+        return;
+      }
+      records = data || [];
+      loaded = true;
+      render();
+    }
+
+    monthInput.addEventListener('change', () => {
+      showMessage('');
+      loadMonth();
+    });
+
+    // ───── 추가 ─────
+
+    // 금액 칸: 숫자만 남기고 쉼표를 붙여서 보여줌 (예: 12000 → 12,000)
+    amountInput.addEventListener('input', () => {
+      const digits = amountInput.value.replace(/[^0-9]/g, '').replace(/^0+(?=\d)/, '').slice(0, 15);
+      amountInput.value = digits ? Number(digits).toLocaleString('ko-KR') : '';
+      amountInput.classList.remove('invalid');
+      showMessage('');
+    });
+    itemInput.addEventListener('input', () => {
+      itemInput.classList.remove('invalid');
+      showMessage('');
+    });
+
+    addForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (adding) return;
+
+      const item = itemInput.value.trim();
+      const amount = Number(amountInput.value.replace(/[^0-9]/g, ''));
+      const typeInput = addForm.querySelector('input[name="type"]:checked');
+      const type = typeInput ? typeInput.value : '';
+
+      itemInput.classList.remove('invalid');
+      amountInput.classList.remove('invalid');
+      if (!item) {
+        itemInput.classList.add('invalid');
+        showMessage('항목 이름을 입력해주세요', 'error');
+        itemInput.focus();
+        return;
+      }
+      if (!amount || amount <= 0) {
+        amountInput.classList.add('invalid');
+        showMessage('금액은 0보다 커야 합니다', 'error');
+        amountInput.focus();
+        return;
+      }
+      if (type !== '수입' && type !== '지출') {
+        showMessage('수입 또는 지출을 골라주세요', 'error');
+        return;
+      }
+
+      adding = true;
+      addBtn.disabled = true;
+      showMessage('');
+
+      // item, amount, type만 보냄 (user_id는 데이터베이스가 채움)
+      const { data, error } = await supabaseClient
+        .from('budget')
+        .insert({ item, amount, type })
+        .select('id, item, amount, type, created_at')
+        .single();
+
+      adding = false;
+      addBtn.disabled = false;
+
+      if (error) {
+        showMessage(friendlyError(error), 'error');
+        return;
+      }
+
+      itemInput.value = '';
+      amountInput.value = '';
+      itemInput.focus();
+
+      // 지금 보고 있는 달에 들어가는 기록이면 목록 맨 위에 붙이고 합계 다시 계산
+      const { start, end } = monthRange(monthInput.value || thisMonth());
+      const at = new Date(data.created_at);
+      if (loaded && at >= start && at < end) {
+        records.unshift(data);
+        render();
+        showMessage('저장했습니다', 'success');
+      } else {
+        showMessage('저장했습니다 (' + (at.getMonth() + 1) + '월 기록에 들어갔습니다)', 'success');
+      }
+    });
+
+    // ───── 삭제 ─────
+
+    async function deleteRecord(r) {
+      if (r.deleting) return;
+      r.deleting = true;
+      showMessage('');
+      render();
+
+      // 지워진 줄을 돌려받아서 실제로 지워졌는지 확인 (권한이 없으면 오류 없이 0줄)
+      const { data, error } = await supabaseClient
+        .from('budget')
+        .delete()
+        .eq('id', r.id)
+        .select('id');
+
+      r.deleting = false;
+      if (error || !data || data.length === 0) {
+        showMessage(error ? friendlyError(error) : '권한이 없습니다', 'error');
+        render();
+        return;
+      }
+      records = records.filter((x) => x !== r);
+      render(); // 합계도 바로 다시 계산
+    }
+
+    // ───── 시작: 로그인 확인 → 이번 달 불러오기 ─────
+    (async () => {
+      const session = await getCurrentSession();
+      if (!session) {
+        location.replace('login.html');
+        return;
+      }
+      currentSession = session;
+      monthInput.value = thisMonth(); // 기본은 이번 달
+      document.getElementById('content-area').style.visibility = 'visible';
+      loadMonth();
+    })();
+
+    // 보는 중에 로그아웃하면 로그인 화면으로
+    supabaseClient.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') location.replace('login.html');
+    });
+  </script>
+</body>
+</html>
