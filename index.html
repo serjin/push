@@ -140,10 +140,80 @@
     }
     .status.error { color: var(--danger); }
 
+    /* Contact */
+    .contact {
+      max-width: 1000px; margin: 0 auto; padding: 0 20px 64px;
+      scroll-margin-top: 76px; /* 메뉴에서 이동했을 때 고정 헤더에 제목이 가리지 않게 */
+    }
+    .contact h2 { margin: 0 0 8px; font-size: 22px; }
+    .contact-desc { margin: 0 0 20px; font-size: 15px; color: var(--muted); }
+    .contact-form {
+      padding: 28px;
+      background: var(--box);
+      border-radius: 12px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+    }
+    .contact-form .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+    .contact-form label { display: block; margin-bottom: 6px; font-size: 14px; color: var(--text-2); }
+    .contact-form input,
+    .contact-form textarea {
+      width: 100%;
+      padding: 10px 12px;
+      margin-bottom: 16px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      font-size: 15px;
+      font-family: inherit;
+    }
+    .contact-form textarea { min-height: 160px; resize: vertical; }
+    .contact-form input:focus,
+    .contact-form textarea:focus { outline: none; border-color: var(--accent); }
+    .contact-form button {
+      padding: 12px 32px;
+      border: none;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 16px;
+      font-family: inherit;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    .contact-form button:hover { background: var(--accent-hover); }
+    .contact-result { margin: 16px 0 0; min-height: 20px; font-size: 15px; color: var(--text-2); }
+    .contact-result.error { color: var(--danger); }
+    .contact-result.success { color: var(--success); }
+    .contact-count { margin: -10px 0 16px; text-align: right; font-size: 13px; color: var(--muted); }
+    .contact-form button:disabled { background: var(--accent-disabled); cursor: default; }
+
+    /* Footer */
+    .site-footer { background: var(--box); border-top: 1px solid var(--line); }
+    .footer-inner {
+      max-width: 1000px; margin: 0 auto; padding: 32px 20px;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 24px;
+    }
+    .footer-logo {
+      display: flex; align-items: center; gap: 8px;
+      font-size: 16px; font-weight: bold; color: var(--text); text-decoration: none;
+    }
+    .footer-logo .logo-mark {
+      width: 26px; height: 26px; border-radius: 7px;
+      background: var(--accent); color: #fff;
+      display: flex; align-items: center; justify-content: center; font-size: 13px;
+    }
+    .footer-copy { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+    .footer-links { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+    .footer-links a { font-size: 14px; color: var(--text-2); text-decoration: none; }
+    .footer-links a:hover { color: var(--accent-text); }
+
     @media (max-width: 600px) {
       .hero { padding: 48px 16px; }
       .hero h1 { font-size: 26px; }
       .recent { padding: 32px 16px 48px; }
+      .contact { padding: 0 16px 48px; }
+      .contact-form { padding: 20px; }
+      .contact-form .fields { grid-template-columns: 1fr; }
+      .contact-form button { width: 100%; }
     }
   </style>
 </head>
@@ -165,6 +235,49 @@
     <div class="cards" id="recentList"></div>
     <p class="status" id="recentStatus">불러오는 중...</p>
   </section>
+
+  <!-- 맨 아래 Contact 영역: Web3Forms로 내 메일에 보냄 -->
+  <section class="contact" id="contact">
+    <h2>Contact</h2>
+    <p class="contact-desc">작업 문의는 아래 양식으로 보내주세요.</p>
+    <!-- novalidate: 브라우저 기본 말풍선 대신 폼 아래에 이유를 보여줌 -->
+    <form class="contact-form" id="contactForm" novalidate>
+      <!-- 자동으로 보내는 프로그램 막기: 사람에게는 안 보이는 칸. 체크되어 있으면 보내지 않음 -->
+      <input type="checkbox" name="botcheck" id="contactBotcheck" tabindex="-1" autocomplete="off" aria-hidden="true" style="display: none;">
+      <div class="fields">
+        <div>
+          <label for="contactName">이름</label>
+          <input type="text" id="contactName" name="name" autocomplete="name">
+        </div>
+        <div>
+          <label for="contactEmail">이메일</label>
+          <input type="email" id="contactEmail" name="email" autocomplete="email">
+        </div>
+      </div>
+      <label for="contactMessage">메시지</label>
+      <textarea id="contactMessage" name="message" maxlength="1000" aria-describedby="contactCount"></textarea>
+      <p class="contact-count" id="contactCount">0 / 1000자</p>
+      <button type="submit">보내기</button>
+    </form>
+    <!-- 결과 문구 자리 -->
+    <p class="contact-result" id="contactResult" aria-live="polite"></p>
+  </section>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div>
+        <a class="footer-logo" href="index.html"><span class="logo-mark">D</span>DB Test</a>
+        <p class="footer-copy">© 2026 DB Test. All rights reserved.</p>
+      </div>
+      <nav class="footer-links" aria-label="바로가기">
+        <a href="notice.html">공지사항</a>
+        <a href="board.html">자유게시판</a>
+        <a href="qna.html">Q&amp;A</a>
+        <a href="inquiry.html">문의하기</a>
+        <a href="#contact">Contact</a>
+      </nav>
+    </div>
+  </footer>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
   <script src="common.js"></script>
@@ -201,8 +314,94 @@
       return thumb;
     }
 
+    // ───── Contact 폼: Web3Forms로 내 메일에 보내기 ─────
+    // Web3Forms에서 받은 Access Key를 넣으세요 (브라우저에 보여도 되는 공개용 키)
+    const WEB3FORMS_ACCESS_KEY = 'c9864ef6-6c49-4b45-9e82-4f1330f7b61e';
+    const MESSAGE_MAX = 1000;
+
+    const contactForm = document.getElementById('contactForm');
+    const contactName = document.getElementById('contactName');
+    const contactEmail = document.getElementById('contactEmail');
+    const contactMessage = document.getElementById('contactMessage');
+    const contactBotcheck = document.getElementById('contactBotcheck');
+    const contactCount = document.getElementById('contactCount');
+    const contactResult = document.getElementById('contactResult');
+    const contactBtn = contactForm.querySelector('button[type="submit"]');
+
+    function showContactResult(text, type) {
+      contactResult.textContent = text;
+      contactResult.className = 'contact-result' + (type ? ' ' + type : '');
+    }
+
+    // 메시지 글자 수 표시
+    function updateContactCount() {
+      contactCount.textContent = contactMessage.value.length + ' / ' + MESSAGE_MAX + '자';
+    }
+    contactMessage.addEventListener('input', updateContactCount);
+
+    // 비어 있거나 이메일 모양이 아니면 이유를 돌려줌 (문제없으면 빈 글자)
+    function contactProblem(name, email, message) {
+      if (!name) return '이름을 입력해 주세요.';
+      if (!email) return '이메일을 입력해 주세요.';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return '이메일 주소 모양이 올바르지 않습니다.';
+      if (!message) return '메시지를 입력해 주세요.';
+      return '';
+    }
+
+    contactForm.addEventListener('submit', async (e) => {
+      e.preventDefault(); // 새로고침하지 않음
+      if (contactBtn.disabled) return; // 보내는 중이면 다시 보내지 않음
+      if (contactBotcheck.checked) return; // 자동 프로그램으로 보고 보내지 않음
+
+      const name = contactName.value.trim();
+      const email = contactEmail.value.trim();
+      const message = contactMessage.value.trim();
+
+      const problem = contactProblem(name, email, message);
+      if (problem) {
+        showContactResult(problem, 'error');
+        return;
+      }
+      if (!WEB3FORMS_ACCESS_KEY || WEB3FORMS_ACCESS_KEY === 'YOUR_ACCESS_KEY') {
+        showContactResult('Access Key가 설정되지 않아 보낼 수 없습니다.', 'error');
+        return;
+      }
+
+      const btnText = contactBtn.textContent;
+      contactBtn.disabled = true;
+      contactBtn.textContent = '보내는 중...';
+      showContactResult('');
+
+      try {
+        const res = await fetch('https://api.web3forms.com/submit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: JSON.stringify({
+            access_key: WEB3FORMS_ACCESS_KEY,
+            subject: '포트폴리오 문의 — ' + name,
+            name,
+            email,
+            message,
+          }),
+        });
+        const result = await res.json();
+        if (result.success === true) {
+          showContactResult('메시지를 보냈습니다. 확인 후 답장드릴게요', 'success');
+          contactForm.reset();
+          updateContactCount();
+        } else {
+          showContactResult('메시지를 보내지 못했습니다: ' + (result.message || '알 수 없는 오류'), 'error');
+        }
+      } catch (err) {
+        showContactResult('메시지를 보내지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.', 'error');
+      } finally {
+        contactBtn.disabled = false;
+        contactBtn.textContent = btnText;
+      }
+    });
+
     // 최근 공지사항 3개를 카드로 표시
-    (async () => {
+    const recentLoading = (async () => {
       const list = document.getElementById('recentList');
       const statusEl = document.getElementById('recentStatus');
 
@@ -248,6 +447,12 @@
         list.appendChild(card);
       }
     })();
+
+    // 다른 페이지 메뉴에서 index.html#contact로 왔을 때: 공지 카드가 늦게 그려지면서
+    // Contact 영역이 아래로 밀리므로, 다 그려진 뒤 다시 Contact로 맞춰 줌
+    recentLoading.finally(() => {
+      if (location.hash === '#contact') document.getElementById('contact').scrollIntoView();
+    });
   </script>
 </body>
 </html>

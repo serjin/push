@@ -191,6 +191,8 @@ async function isAdmin(session) {
           <a href="shuttle.html">셔틀버스</a>
         </div>
       </div>
+      <!-- 홈 맨 아래 Contact 영역으로 이동 -->
+      <a href="index.html#contact">Contact</a>
       <a href="mypage.html" id="mypageLink" hidden>마이페이지</a>
       <!-- 관리자 전용 페이지 모음: 관리자에게만 보임. 새 관리자 페이지는 이 안에 <a>를 넣으면 됨 -->
       <div class="dropdown admin-only" hidden>
