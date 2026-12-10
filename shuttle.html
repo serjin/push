@@ -140,10 +140,10 @@
 
     // ───── 정류장 ─────
     const STOPS = [
-      { name: '강남역', lat: 37.4979, lng: 127.0276 },
-      { name: '역삼역', lat: 37.5007, lng: 127.0365 },
-      { name: '선릉역', lat: 37.5045, lng: 127.0490 },
-      { name: '삼성역', lat: 37.5088, lng: 127.0631 },
+      { name: '서울역', lat: 37.5547, lng: 126.9707 },
+      { name: '시청역', lat: 37.5657, lng: 126.9769 },
+      { name: '광화문역', lat: 37.5710, lng: 126.9768 },
+      { name: '종각역', lat: 37.5702, lng: 126.9831 },
     ];
 
     // ───── 지도 ─────
@@ -166,18 +166,15 @@
     }
     map.fitBounds(routeLine.getBounds(), { padding: [40, 40] });
 
-    // 🚌 버스 마커 (첫 위치를 받으면 지도에 올림)
+    // 🚌 버스 마커: 처음에는 첫 정류장(서울역)에 놓음
     const busIcon = L.divIcon({ html: '🚌', className: 'bus-icon', iconSize: [32, 32], iconAnchor: [16, 16] });
-    let busMarker = null;
+    const busMarker = L.marker([STOPS[0].lat, STOPS[0].lng], { icon: busIcon, zIndexOffset: 1000, keyboard: false }).addTo(map);
 
     function moveBus(lat, lng) {
-      if (!busMarker) {
-        busMarker = L.marker([lat, lng], { icon: busIcon, zIndexOffset: 1000, keyboard: false }).addTo(map);
-      } else {
-        busMarker.setLatLng([lat, lng]);
-      }
-      // 버스가 지도 밖으로 나가면 따라감
-      if (!map.getBounds().contains([lat, lng])) map.panTo([lat, lng]);
+      // 노선 밖 위치여도 그대로 옮김
+      busMarker.setLatLng([lat, lng]);
+      // 버스가 지도 가장자리에 걸리거나 밖으로 나가면 따라감
+      if (!map.getBounds().pad(-0.1).contains([lat, lng])) map.panTo([lat, lng]);
       lastTime.textContent = new Date().toLocaleTimeString('ko-KR');
     }
 
