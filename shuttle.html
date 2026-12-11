@@ -91,6 +91,42 @@
     .stop-label {
       font-weight: bold;
     }
+    /* 🙋 승객 표시 */
+    .rider-icon {
+      font-size: 26px; line-height: 30px; text-align: center;
+      filter: drop-shadow(0 2px 2px rgba(0,0,0,0.4));
+    }
+    .rider-label { font-weight: bold; color: #1e3a5f; }
+
+    /* 승객 화면 */
+    .rider-name { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 14px; color: var(--text-2); }
+    .rider-name input {
+      width: 180px; max-width: 100%;
+      padding: 7px 10px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      background: var(--box);
+      color: var(--text);
+      font-size: 14px;
+      font-family: inherit;
+    }
+    .rider-name input:focus { outline: none; border-color: var(--accent); }
+    .distance { margin-top: 10px; font-size: 15px; font-weight: bold; color: var(--accent-text); }
+    .distance:empty { display: none; }
+
+    /* 기사님 화면: 기다리는 승객 목록 */
+    .waiting { margin-top: 16px; }
+    .waiting h2 { margin: 0 0 10px; font-size: 16px; }
+    .waiting ul { margin: 0; padding: 0; list-style: none; }
+    .waiting li {
+      display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline;
+      padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; color: var(--text-2);
+    }
+    .waiting li:first-child { border-top: none; }
+    .waiting .w-name { font-weight: bold; color: var(--text); }
+    .waiting .w-dist { color: var(--accent-text); }
+    .waiting .w-time { margin-left: auto; color: var(--muted); font-size: 13px; }
+    .waiting .empty { margin: 0; font-size: 14px; color: var(--muted); }
 
     .back { display: block; margin: 24px 0 8px; text-align: center; color: var(--accent-text); text-decoration: none; font-size: 14px; }
   </style>
@@ -122,7 +158,29 @@
       <div class="msg" id="driverMsg" aria-live="polite"></div>
     </div>
 
+    <!-- 승객 화면에서만 보임 -->
+    <div class="card" id="riderPanel">
+      <label class="rider-name">이름
+        <input type="text" id="riderName" maxlength="20" placeholder="승객" autocomplete="off">
+      </label>
+      <div class="controls">
+        <button type="button" class="btn" id="locateBtn">내 위치 보기</button>
+        <button type="button" class="btn" id="riderGpsBtn" disabled>기사님께 내 위치 보내기</button>
+        <button type="button" class="btn" id="riderDemoBtn" disabled>강남역 근처로 시험 위치 보내기</button>
+        <button type="button" class="btn secondary" id="riderStopBtn" disabled>보내기 멈추기</button>
+      </div>
+      <div class="distance" id="riderDistance" aria-live="polite"></div>
+      <div class="msg" id="riderMsg" aria-live="polite"></div>
+    </div>
+
     <div id="map"></div>
+
+    <!-- 기사님 화면에서만 보임: 위치를 보낸 승객 목록 -->
+    <div class="card waiting hidden" id="waitingPanel">
+      <h2>기다리는 승객</h2>
+      <ul id="waitingList"></ul>
+      <p class="empty" id="waitingEmpty">아직 위치를 보낸 승객이 없습니다.</p>
+    </div>
     <a class="back" href="index.html">← 홈으로</a>
   </div>
 
@@ -169,6 +227,7 @@
     // 🚌 버스 마커: 처음에는 첫 정류장(서울역)에 놓음
     const busIcon = L.divIcon({ html: '🚌', className: 'bus-icon', iconSize: [32, 32], iconAnchor: [16, 16] });
     const busMarker = L.marker([STOPS[0].lat, STOPS[0].lng], { icon: busIcon, zIndexOffset: 1000, keyboard: false }).addTo(map);
+    let busKnown = false; // 버스 위치를 실제로 받았는지(또는 내가 보냈는지). 처음 놓인 자리는 진짜 위치가 아님
 
     function moveBus(lat, lng) {
       // 노선 밖 위치여도 그대로 옮김
@@ -176,6 +235,10 @@
       // 버스가 지도 가장자리에 걸리거나 밖으로 나가면 따라감
       if (!map.getBounds().pad(-0.1).contains([lat, lng])) map.panTo([lat, lng]);
       lastTime.textContent = new Date().toLocaleTimeString('ko-KR');
+      busKnown = true;
+      // 버스가 움직이면 거리도 다시 계산
+      renderRiderDistance();
+      renderWaiting();
     }
 
     // ───── 화면 고르기 ─────
@@ -186,7 +249,13 @@
       driverTab.setAttribute('aria-pressed', driver ? 'true' : 'false');
       riderTab.setAttribute('aria-pressed', driver ? 'false' : 'true');
       driverPanel.classList.toggle('hidden', !driver);
+      riderPanel.classList.toggle('hidden', driver);
+      waitingPanel.classList.toggle('hidden', !driver);
       if (!driver) stopSending(); // 승객 화면으로 바꾸면 보내기도 멈춤
+      if (driver) stopRiderSending(true); // 기사님 화면으로 바꾸면 승객 위치 보내기도 멈춤
+      // 지도 표시: 기사님 화면 = 모든 승객 🙋, 승객 화면 = 나(🙋)만 (다른 승객은 안 보임)
+      if (driver) { map.removeLayer(myLayer); riderLayer.addTo(map); }
+      else { map.removeLayer(riderLayer); myLayer.addTo(map); }
       map.invalidateSize();       // 위 칸 높이가 바뀌어도 지도가 제대로 그려지게
     }
     driverTab.addEventListener('click', () => setMode('driver'));
@@ -201,6 +270,21 @@
       const lng = Number(payload && payload.lng);
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) return; // 이상한 값은 무시
       moveBus(lat, lng);
+    });
+
+    // 승객 위치 받기 (기사님 화면에서 보여줌. 승객 화면에서는 저장만 하고 지도에 안 보임)
+    channel.on('broadcast', { event: 'rider' }, ({ payload }) => {
+      if (!payload || typeof payload.id !== 'string' || !payload.id) return;
+      const lat = Number(payload.lat);
+      const lng = Number(payload.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return; // 이상한 값은 무시
+      const name = (typeof payload.name === 'string' && payload.name.trim().slice(0, 20)) || '승객';
+      upsertRider(payload.id, name, lat, lng);
+    });
+
+    // 승객이 보내기를 멈춤 → 목록과 지도에서 지움
+    channel.on('broadcast', { event: 'rider-off' }, ({ payload }) => {
+      if (payload && typeof payload.id === 'string') removeRider(payload.id);
     });
 
     channel.subscribe((status) => {
@@ -218,11 +302,18 @@
         connState.textContent = '연결 중입니다';
         connState.className = 'conn';
       }
-      if (!connected) stopSending();
+      if (!connected) {
+        stopSending();
+        stopRiderSending(false); // 연결이 끊겨서 'rider-off'는 못 보냄 (기사님 화면에서 60초 뒤 사라짐)
+      }
       renderButtons();
+      renderRiderButtons();
     });
 
-    window.addEventListener('pagehide', () => supabaseClient.removeChannel(channel));
+    window.addEventListener('pagehide', () => {
+      stopRiderSending(true); // 페이지를 닫으면 기사님 목록에서 빠지도록 'rider-off'
+      supabaseClient.removeChannel(channel);
+    });
 
     // 위치 보내기 + 내 화면의 버스도 같이 옮김
     async function sendPos(lat, lng) {
@@ -330,7 +421,268 @@
       setDriverMsg('멈췄습니다');
     });
 
+    // ═════ 승객 위치 ═════
+    const riderPanel = document.getElementById('riderPanel');
+    const riderNameInput = document.getElementById('riderName');
+    const locateBtn = document.getElementById('locateBtn');
+    const riderGpsBtn = document.getElementById('riderGpsBtn');
+    const riderDemoBtn = document.getElementById('riderDemoBtn');
+    const riderStopBtn = document.getElementById('riderStopBtn');
+    const riderDistance = document.getElementById('riderDistance');
+    const riderMsg = document.getElementById('riderMsg');
+    const waitingPanel = document.getElementById('waitingPanel');
+    const waitingList = document.getElementById('waitingList');
+    const waitingEmpty = document.getElementById('waitingEmpty');
+
+    const RIDER_RESEND_MS = 20000; // 위치가 그대로여도 20초마다 다시 보냄
+    const RIDER_EXPIRE_MS = 60000; // 60초 동안 새 위치가 없으면 기사님 화면에서 지움
+    const GANGNAM = { lat: 37.4985, lng: 127.0281 }; // 시험 위치: 강남역 근처
+
+    // 승객 id: 탭마다 따로 (sessionStorage는 탭마다 따로 저장됨)
+    function makeId() {
+      if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+      return 'r-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+    }
+    let riderId = null;
+    try { riderId = sessionStorage.getItem('riderId'); } catch (e) { /* 저장소를 못 쓰면 새로 만듦 */ }
+    if (!riderId) {
+      riderId = makeId();
+      try { sessionStorage.setItem('riderId', riderId); } catch (e) { /* 저장 못 해도 이 탭에서는 그대로 씀 */ }
+    }
+
+    function riderName() {
+      return riderNameInput.value.trim().slice(0, 20) || '승객';
+    }
+
+    // 🙋 마커 만들기. 이름표는 글자로만 넣음(다른 사람이 보낸 이름에 태그가 있어도 실행되지 않게)
+    const riderIcon = L.divIcon({ html: '🙋', className: 'rider-icon', iconSize: [30, 30], iconAnchor: [15, 15] });
+    function makeRiderMarker(lat, lng, label) {
+      const tip = document.createElement('span');
+      tip.textContent = label;
+      const marker = L.marker([lat, lng], { icon: riderIcon, zIndexOffset: 500, keyboard: false });
+      marker.bindTooltip(tip, { permanent: true, direction: 'top', offset: [0, -14], className: 'rider-label' });
+      return { marker, tip };
+    }
+
+    // 거리(m): Leaflet의 map.distance
+    function distanceToBus(lat, lng) {
+      return Math.round(map.distance([lat, lng], busMarker.getLatLng()));
+    }
+    function formatMeters(m) {
+      return m.toLocaleString('ko-KR') + 'm';
+    }
+
+    // ───── 승객 화면: 내 위치 ─────
+    const myLayer = L.layerGroup().addTo(map); // 승객 화면에서만 지도에 올림
+    let myPos = null;   // { lat, lng }
+    let myMarker = null;
+
+    function showMyPos(lat, lng) {
+      myPos = { lat, lng };
+      if (!myMarker) {
+        myMarker = makeRiderMarker(lat, lng, '나').marker;
+        myMarker.addTo(myLayer);
+      } else {
+        myMarker.setLatLng([lat, lng]);
+      }
+      renderRiderDistance();
+    }
+
+    function renderRiderDistance() {
+      if (!myPos) { riderDistance.textContent = ''; return; }
+      riderDistance.textContent = busKnown
+        ? '버스까지 ' + formatMeters(distanceToBus(myPos.lat, myPos.lng))
+        : '아직 버스 위치를 받지 못했습니다';
+    }
+
+    function setRiderMsg(text, isError) {
+      riderMsg.textContent = text;
+      riderMsg.className = 'msg' + (isError ? ' error' : '');
+    }
+
+    function geoErrorText(err) {
+      return err.code === err.PERMISSION_DENIED ? '위치 권한이 거부되었습니다'
+        : err.code === err.TIMEOUT ? '위치를 찾는 데 시간이 너무 걸립니다'
+        : '위치를 알 수 없습니다';
+    }
+
+    // 내 위치 보기: 한 번만 찾아서 지도에 표시 (보내지는 않음)
+    locateBtn.addEventListener('click', () => {
+      if (!('geolocation' in navigator)) {
+        setRiderMsg('이 브라우저는 위치 기능을 쓸 수 없습니다', true);
+        return;
+      }
+      setRiderMsg('내 위치를 찾는 중... (위치 권한을 허용해 주세요)');
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          showMyPos(pos.coords.latitude, pos.coords.longitude);
+          map.panTo([myPos.lat, myPos.lng]);
+          setRiderMsg(riderSending ? riderMsg.textContent : '내 위치를 지도에 표시했습니다');
+        },
+        (err) => setRiderMsg(geoErrorText(err), true),
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
+      );
+    });
+
+    // ───── 승객 화면: 위치 보내기 ─────
+    let riderSending = null;    // null | 'gps' | 'demo'
+    let riderWatchId = null;    // 실제 위치 감시 번호
+    let riderResendTimer = null; // 20초마다 다시 보내는 타이머
+
+    async function sendRider(lat, lng) {
+      if (!connected) return;
+      showMyPos(lat, lng);
+      const result = await channel.send({
+        type: 'broadcast',
+        event: 'rider',
+        payload: { id: riderId, name: riderName(), lat, lng, at: new Date().toISOString() },
+      });
+      if (result !== 'ok') setRiderMsg('위치를 보내지 못했습니다 (' + result + ')', true);
+    }
+
+    function renderRiderButtons() {
+      riderGpsBtn.disabled = !connected;
+      riderDemoBtn.disabled = !connected;
+      riderStopBtn.disabled = !riderSending;
+      riderGpsBtn.classList.toggle('on', riderSending === 'gps');
+      riderDemoBtn.classList.toggle('on', riderSending === 'demo');
+    }
+
+    // 보내기 멈춤. sendOff가 true면 기사님 화면에서 지워지도록 'rider-off'를 보냄
+    function stopRiderSending(sendOff) {
+      const wasSending = riderSending !== null;
+      if (riderWatchId !== null) navigator.geolocation.clearWatch(riderWatchId);
+      if (riderResendTimer !== null) clearInterval(riderResendTimer);
+      riderWatchId = null;
+      riderResendTimer = null;
+      riderSending = null;
+      if (wasSending && sendOff && connected) {
+        channel.send({ type: 'broadcast', event: 'rider-off', payload: { id: riderId } });
+      }
+      renderRiderButtons();
+    }
+
+    // 기사님께 내 위치 보내기: 위치가 바뀔 때마다 + 20초마다 마지막 위치를 다시
+    riderGpsBtn.addEventListener('click', () => {
+      if (!connected) return;
+      if (!('geolocation' in navigator)) {
+        setRiderMsg('이 브라우저는 위치 기능을 쓸 수 없습니다', true);
+        return;
+      }
+      stopRiderSending(false);
+      riderSending = 'gps';
+      renderRiderButtons();
+      setRiderMsg('내 위치를 찾는 중... (위치 권한을 허용해 주세요)');
+      let lastPos = null;
+      riderWatchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          lastPos = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+          setRiderMsg('기사님께 내 위치를 보내는 중 (위치가 바뀌면 바로, 그대로여도 20초마다)');
+          sendRider(lastPos.lat, lastPos.lng);
+        },
+        (err) => {
+          stopRiderSending(true);
+          setRiderMsg(geoErrorText(err), true);
+        },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
+      );
+      riderResendTimer = setInterval(() => {
+        if (lastPos) sendRider(lastPos.lat, lastPos.lng);
+      }, RIDER_RESEND_MS);
+    });
+
+    // 강남역 근처로 시험 위치 보내기: 바로 한 번, 그다음 20초마다 (강남역 주변 100m 안쪽 아무 곳)
+    function nearGangnam() {
+      return {
+        lat: GANGNAM.lat + (Math.random() - 0.5) * 0.0018,
+        lng: GANGNAM.lng + (Math.random() - 0.5) * 0.0022,
+      };
+    }
+    riderDemoBtn.addEventListener('click', () => {
+      if (!connected) return;
+      stopRiderSending(false);
+      riderSending = 'demo';
+      renderRiderButtons();
+      setRiderMsg('강남역 근처 시험 위치를 보내는 중 (20초마다)');
+      const tick = () => {
+        const p = nearGangnam();
+        sendRider(p.lat, p.lng);
+      };
+      tick();
+      map.panTo([GANGNAM.lat, GANGNAM.lng]);
+      riderResendTimer = setInterval(tick, RIDER_RESEND_MS);
+    });
+
+    riderStopBtn.addEventListener('click', () => {
+      stopRiderSending(true);
+      setRiderMsg('보내기를 멈췄습니다');
+    });
+
+    // ───── 기사님 화면: 기다리는 승객 ─────
+    const riderLayer = L.layerGroup(); // 기사님 화면에서만 지도에 올림
+    const riders = new Map();          // id → { name, lat, lng, receivedAt, marker, tip }
+
+    function upsertRider(id, name, lat, lng) {
+      let r = riders.get(id);
+      if (!r) {
+        const made = makeRiderMarker(lat, lng, name);
+        r = { marker: made.marker, tip: made.tip };
+        r.marker.addTo(riderLayer);
+        riders.set(id, r);
+      }
+      r.name = name;
+      r.lat = lat;
+      r.lng = lng;
+      r.receivedAt = Date.now();
+      r.marker.setLatLng([lat, lng]);
+      r.tip.textContent = name; // 이름을 바꿔서 보내면 이름표도 바뀜
+      renderWaiting();
+    }
+
+    function removeRider(id) {
+      const r = riders.get(id);
+      if (!r) return;
+      riderLayer.removeLayer(r.marker);
+      riders.delete(id);
+      renderWaiting();
+    }
+
+    // 목록 다시 그리기: 버스와 가까운 순 (버스 위치를 모르면 받은 순)
+    function renderWaiting() {
+      const list = Array.from(riders.values());
+      if (busKnown) {
+        list.forEach((r) => { r.dist = distanceToBus(r.lat, r.lng); });
+        list.sort((a, b) => a.dist - b.dist);
+      }
+      waitingList.innerHTML = '';
+      for (const r of list) {
+        const li = document.createElement('li');
+        const name = document.createElement('span');
+        name.className = 'w-name';
+        name.textContent = r.name;
+        const dist = document.createElement('span');
+        dist.className = 'w-dist';
+        dist.textContent = busKnown ? '버스까지 ' + formatMeters(r.dist) : '버스 위치 모름';
+        const time = document.createElement('span');
+        time.className = 'w-time';
+        time.textContent = '마지막 ' + new Date(r.receivedAt).toLocaleTimeString('ko-KR');
+        li.append(name, dist, time);
+        waitingList.appendChild(li);
+      }
+      waitingEmpty.hidden = list.length > 0;
+    }
+
+    // 60초 동안 새 위치가 안 온 승객은 지움 (5초마다 확인)
+    setInterval(() => {
+      const now = Date.now();
+      for (const [id, r] of riders) {
+        if (now - r.receivedAt > RIDER_EXPIRE_MS) removeRider(id);
+      }
+    }, 5000);
+
     renderButtons();
+    renderRiderButtons();
+    renderWaiting();
   </script>
 </body>
 </html>
