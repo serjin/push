@@ -191,6 +191,8 @@ async function isAdmin(session) {
           <a href="shuttle.html">셔틀버스</a>
         </div>
       </div>
+      <!-- 질문 3개로 작업 스타일 추천 -->
+      <a href="recommend.html">추천</a>
       <!-- 홈 맨 아래 Contact 영역으로 이동 -->
       <a href="index.html#contact">Contact</a>
       <a href="mypage.html" id="mypageLink" hidden>마이페이지</a>
